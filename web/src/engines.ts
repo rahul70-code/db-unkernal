@@ -1,7 +1,7 @@
 // Everything the UI needs to know about each database. The drivers themselves are in crates/.
 import { isDestructive } from "./format.ts";
 
-export type EngineId = "postgres" | "mysql" | "redis" | "mongodb" | "cassandra" | "qdrant";
+export type EngineId = "postgres" | "mysql" | "redis" | "mongodb" | "cassandra" | "qdrant" | "demo";
 
 export interface Engine {
   label: string;
@@ -46,7 +46,7 @@ const sql = {
   changesSchema: (text: string) => /\b(create|drop|alter|rename)\b/i.test(text),
 };
 
-export const ENGINES: Record<EngineId, Engine> = {
+const SERVERS: Record<Exclude<EngineId, "demo">, Engine> = {
   postgres: {
     ...sql,
     label: "PostgreSQL / pgvector",
@@ -141,6 +141,23 @@ export const ENGINES: Record<EngineId, Engine> = {
     destructive: (text) => /^\s*delete\b|\/delete\b/i.test(text),
     changesSchema: (text) => /^\s*(put|patch|delete|post)\b/i.test(text),
   },
+};
+
+export const ENGINES: Record<EngineId, Engine> = {
+  ...SERVERS,
+  // Not offered in the type list: it has its own button.
+  demo: {
+    ...SERVERS.postgres,
+    label: "Demo (in your browser)",
+    canCancel: false,
+    starter: `-- A sample Instagram-like database, running entirely in this tab.
+SELECT h.name, count(*) AS posts
+FROM post_hashtags ph
+JOIN hashtags h ON h.id = ph.hashtag_id
+GROUP BY h.name
+ORDER BY posts DESC
+LIMIT 10;`,
+},
 };
 
 export const engineOf = (id: EngineId | undefined) => ENGINES[id ?? "postgres"] ?? ENGINES.postgres;

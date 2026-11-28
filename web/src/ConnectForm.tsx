@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Bot } from "./Bot.tsx";
+import { Helper } from "./Helper.tsx";
 import { ENGINES, engineOf, type EngineId } from "./engines.ts";
 import { identity, notifyProfiles, upsertProfile } from "./profiles.ts";
 import { forgetPassword, hasPassword, loadPassword, savePassword } from "./vault.ts";
@@ -28,10 +29,13 @@ interface Props {
   error: string;
   onConnect: (profile: Profile, password: string, remember: boolean) => void;
   initial?: Profile;
+  onDemo: () => void;
+  /** False when the page was not opened from a bridge. */
+  hasBridge: boolean;
 }
 
-export function ConnectForm({ busy, error, onConnect, initial }: Props) {
-  const [profile, setProfile] = useState<Profile>(initial ?? blank);
+export function ConnectForm({ busy, error, onConnect, initial, onDemo, hasBridge }: Props) {
+  const [profile, setProfile] = useState<Profile>(initial && initial.engine !== "demo" ? initial : blank);
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(() => hasPassword(identity(initial ?? blank)));
   const typed = useRef(false);
@@ -72,10 +76,14 @@ export function ConnectForm({ busy, error, onConnect, initial }: Props) {
         <div className="brand"><img src="/favicon.svg" alt="" /><h1>db-unkernal</h1><span className="badge">wasm</span></div>
         <p className="tagline">$ query {engine.label.split(" ")[0].toLowerCase()} from your browser<span className="caret" /></p>
         <p className="muted">Login and TLS run on this machine.</p>
+        <button type="button" className={hasBridge ? "demo" : "demo primary"} disabled={busy} onClick={onDemo}>
+          ▶ Try in browser <small>sample data · nothing to install</small>
+        </button>
+        <Helper />
       <form onSubmit={submit}>
         <label className="wide">Database type
           <select value={profile.engine ?? "postgres"} onChange={(e) => choose(e.target.value as EngineId)}>
-            {Object.entries(ENGINES).map(([id, e]) => <option key={id} value={id}>{e.label}</option>)}
+            {Object.entries(ENGINES).filter(([id]) => id !== "demo").map(([id, e]) => <option key={id} value={id}>{e.label}</option>)}
           </select>
         </label>
         <label className="wide">Name<input value={profile.name} onChange={(e) => set("name", e.target.value)} placeholder="optional" /></label>
@@ -112,7 +120,7 @@ export function ConnectForm({ busy, error, onConnect, initial }: Props) {
         <label className="check wide"><input type="checkbox" checked={profile.readOnly}
           onChange={(e) => set("readOnly", e.target.checked)} />Read-only session (a guard, not a permission)</label>
         <div className="actions wide">
-          <button type="submit" className="primary" disabled={busy}>{busy ? "Connecting…" : "Connect"}</button>
+          <button type="submit" className="primary" disabled={busy || !hasBridge}>{busy ? "Connecting…" : "Connect"}</button>
           <button type="button" onClick={save}>Save connection</button>
         </div>
       </form>

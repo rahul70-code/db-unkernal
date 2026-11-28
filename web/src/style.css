@@ -327,3 +327,15 @@ aside { container-type: size; }
 .contact .actions { flex-wrap: wrap; }
 .contact .actions .primary { flex: 0 1 auto; }
 @media (max-width: 860px) { .about-toggle { margin-left: auto; } }
+
+/* Demo button and the note shown without a bridge */
+.demo { display: block; width: 100%; margin-top: 14px; padding: 10px; font-weight: 650; }
+.demo small { display: block; font: 11px var(--mono); font-weight: 400; opacity: .75; }
+.notice { margin: 10px 0 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; color: var(--muted); }
+.notice a { color: var(--accent); }
+/* "safe" keeps the top reachable when the card is taller than the window. */
+.connect { align-content: safe center; align-items: safe center; }
+.notice p { margin: 4px 0; }
+.notice a.download { display: block; margin: 8px 0; padding: 9px; text-align: center; text-decoration: none; font-weight: 650;
+  color: var(--text); border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-soft); }
+.notice a.download small { display: block; font: 11px var(--mono); opacity: .7; }

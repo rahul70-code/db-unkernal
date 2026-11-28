@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { pgText } from "./demoFormat.ts";
 import { isDestructive, metaCommand, textTable, toCsv, toJson } from "./format.ts";
 
 const result = { columns: ["a", "a"], rows: [["=1+1", null], ['say "hi"', "-5"]], affected: 2, truncated: false };
@@ -26,4 +27,10 @@ test("console tables and backslash commands", () => {
   assert.match(metaCommand("\\d people", schema), /id\s+│ integer/);
   assert.match(metaCommand("\\dt", schema), /public\.people/);
   assert.match(metaCommand("\\nope", schema), /Unknown command/);
+});
+
+test("demo arrays read like Postgres", () => {
+  assert.equal(pgText([1, 2]), "{1,2}");
+  assert.equal(pgText(["a b", null, 'q"', [""]]), '{"a b",NULL,"q\\"",{""}}');
+  assert.equal(pgText(null), null);
 });

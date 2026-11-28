@@ -1,8 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Bot, DbIcon, type Mood } from "./Bot.tsx";
+import { token, tunnelUrl } from "./bridge.ts";
 import { Console, type Line } from "./Console.tsx";
 import { call } from "./client.ts";
 import { ConnectForm, type Profile } from "./ConnectForm.tsx";
+
+const DEMO: Profile = {
+  engine: "demo", name: "demo", host: "browser", port: 0, user: "demo",
+  database: "instagram", tls: "disable", caPem: "", readOnly: false,
+};
 import { Editor, type EditorHandle } from "./Editor.tsx";
 import { engineOf, type Engine } from "./engines.ts";
 import { HELP, metaCommand, textTable, toCsv, toJson, type Cell, type ResultSet, type Schema } from "./format.ts";
@@ -15,16 +21,6 @@ import { Splitter } from "./Splitter.tsx";
 import { forgetPassword, loadPassword, savePassword } from "./vault.ts";
 import type { QueryEvent } from "./protocol.ts";
 
-// The bridge passes its pairing token in the URL fragment, which is never sent to a server.
-function takeToken(): string {
-  const token = new URLSearchParams(location.hash.slice(1)).get("token");
-  if (token) {
-    sessionStorage.setItem("dbu.token", token);
-    history.replaceState(null, "", location.pathname);
-  }
-  return sessionStorage.getItem("dbu.token") ?? "";
-}
-const token = takeToken();
 
 export interface TabMeta {
   title: string;
@@ -141,17 +137,15 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
 
   async function connect(profile: Profile, password: string, keep?: boolean) {
     setError("");
-    if (!token) return setError("No pairing token. Open the link that the bridge printed.");
+    if (!token && profile.engine !== "demo") return setError("Not paired with a helper. Open the db-unkernal app, or the link the bridge printed.");
     setConnecting(true);
     try {
-      const scheme = location.protocol === "https:" ? "wss" : "ws";
-      const target = new URLSearchParams({ host: profile.host, port: String(profile.port) });
       const handle = await call<number>({
         method: "connect",
         options: {
           engine: profile.engine ?? "postgres",
           authDatabase: profile.authDatabase ?? "",
-          bridgeUrl: `${scheme}://${location.host}/tunnel?${target}`,
+          bridgeUrl: tunnelUrl(profile.host, profile.port),
           token,
           host: profile.host,
           user: profile.user,
@@ -187,7 +181,7 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
       // Oldest first, so ↑ in the console recalls the most recent statement.
       history.current = getHistory().filter((e) => e.connection === label).map((e) => e.sql).reverse();
       setLines([{ kind: "info", text: `Connected to ${profile.database} on ${profile.host}:${profile.port}\n\n${HELP}` }]);
-      setSession({ handle, label, database: profile.database, readOnly: profile.readOnly, engine, title: `${profile.user ? `${profile.user}@` : ""}${profile.host}${profile.database ? `/${profile.database}` : `:${profile.port}`}` });
+      setSession({ handle, label, database: profile.database, readOnly: profile.readOnly, engine, title: profile.engine === "demo" ? "demo database · in this tab" : `${profile.user ? `${profile.user}@` : ""}${profile.host}${profile.database ? `/${profile.database}` : `:${profile.port}`}` });
       loadSchema(handle).catch((e) => setError(message(e)));
     } catch (e) {
       setError(message(e));
@@ -278,7 +272,8 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
     }
   }
 
-  if (!session) return <ConnectForm key={form} busy={connecting} error={error} onConnect={connect} initial={profile} />;
+  if (!session) return <ConnectForm key={form} busy={connecting} error={error} onConnect={connect} initial={profile}
+    hasBridge={token !== ""} onDemo={() => void connect(DEMO, "")} />;
 
   const result = results[active];
   const waiting = running && results.every((set) => set.rows.length === 0);
@@ -417,7 +412,7 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
       <footer>
         <span role="status">{status || "Ready"}</span>
         <span className="spacer" />
-        <span>{session.engine.label} · rust/wasm driver · local bridge</span>
+        <span>{session.handle < 0 ? "PostgreSQL (PGlite/wasm) · no server, no bridge" : `${session.engine.label} · rust/wasm driver · local bridge`}</span>
       </footer>
     </div>
   );

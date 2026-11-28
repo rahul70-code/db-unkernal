@@ -8,6 +8,30 @@ TCP connections.
 Browser (UI + Web Worker/WASM) ──WebSocket──> bridge on 127.0.0.1 ──TCP──> database
 ```
 
+## Try it without a database
+
+**Try in browser** on the connect screen starts real Postgres inside the tab
+([PGlite](https://pglite.dev)) with generated Instagram-like sample data. It needs no bridge, so
+`web/dist` can be served by any static host (`_headers` carries the security headers for
+Cloudflare Pages). Changes are lost when the page closes. The demo adds about 16 MB, downloaded
+only when first used, and it cannot cancel a running query.
+
+## Install (macOS, Apple Silicon)
+
+Download `db-unkernal-macos-arm64.zip` from
+[Releases](https://github.com/rahul70-code/db-unkernal/releases), unzip it and open the app. No
+terminal is needed. The app is not signed with an Apple developer identity, so macOS blocks the
+first launch: allow it under System Settings → Privacy & Security. It has no window or Dock icon;
+open it again to bring the page back, and stop it from **About → Stop helper**.
+
+### Publishing a release, and using your own website
+
+`scripts/package-mac.sh` builds the app into `dist/`. Given a site address
+(`scripts/package-mac.sh https://example.com`), the app opens that website instead of its own
+page. To host it: upload `web/dist`, and set the same address as the repository variable
+`SITE_URL`. Pushing a `v*` tag then creates a draft release. A hosted site reaches the helper on
+`127.0.0.1:7432`; browsers may ask permission, and Safari may refuse.
+
 ## Databases
 
 | Database | You type | Cards show | Cancel | Not supported yet |
@@ -67,6 +91,8 @@ node --test e2e.test.js        # WASM driver → bridge → Postgres
 node --test drivers.test.js    # the other drivers, each against a real server
 node --test browser.test.js    # UI with Postgres, in installed Google Chrome
 node --test engines.test.js    # UI with the other databases
+node --test demo.test.js       # the in-browser demo on a plain static server
+../scripts/package-mac.sh https://db-unkernal.test:8443 && node --test hosted.test.js   # website + helper
 ```
 
 ## Security
@@ -74,6 +100,10 @@ node --test engines.test.js    # UI with the other databases
 - The bridge listens on loopback only and requires a pairing token. It checks `Host` and
   `Origin`, so other websites and DNS rebinding cannot use it.
 - Anyone holding the printed link can reach any host and port your machine can.
+- The helper app keeps its token in `~/Library/Application Support/db-unkernal/token` so a paired
+  website keeps working, and that website keeps it in `localStorage`. Delete the file to unpair.
+- A website given with `--site` is fully trusted: whoever controls it can reach your databases
+  through the running helper.
 - Passwords are saved only with "Remember password". They are encrypted with a non-exportable
   browser key, which keeps them unreadable in storage but does not protect against anyone who can
   use this browser profile, or against another program serving a page on the bridge's address.
@@ -90,7 +120,6 @@ node --test engines.test.js    # UI with the other databases
 
 ## Known limits
 
-- The UI must be loaded from the bridge; a separately hosted copy is not supported yet.
 - Results show values as text, without column types.
 - Rows beyond the limit are still transferred, then discarded, so writes are never cancelled.
 - Incoming data has no backpressure: a very large result is buffered in the browser.

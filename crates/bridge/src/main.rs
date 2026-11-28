@@ -2,6 +2,7 @@
 //! It never parses database traffic.
 
 use std::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -32,6 +33,13 @@ struct Args {
     /// Pairing token. A random one is generated when omitted.
     #[arg(long, env = "DBU_TOKEN", hide_env_values = true)]
     token: Option<String>,
+    /// A hosted copy of the UI to pair with, e.g. https://example.com. It is trusted to use
+    /// this bridge, and is opened instead of the built-in page.
+    #[arg(long)]
+    site: Option<String>,
+    /// Keep the pairing token between runs, in a file only you can read.
+    #[arg(long)]
+    remember_token: bool,
     /// Do not open the browser.
     #[arg(long)]
     no_open: bool,
@@ -51,6 +59,64 @@ struct Assets;
 struct Target {
     host: String,
     port: u16,
+}
+
+/// `https://host[:port]`, or `http` on loopback only: the form a browser sends as `Origin`.
+fn site_origin(site: &str) -> Option<String> {
+    let site = site.trim().trim_end_matches('/');
+    let (scheme, host) = site.split_once("://")?;
+    let name = host.split(':').next()?;
+    let loopback = name == "127.0.0.1" || name == "localhost";
+    let valid = !name.is_empty() && host.chars().all(|c| c.is_ascii_alphanumeric() || ".-:".contains(c));
+    ((scheme == "https" || scheme == "http" && loopback) && valid).then(|| site.to_string())
+}
+
+fn token_file() -> Option<PathBuf> {
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let base = if cfg!(target_os = "macos") {
+        var("HOME")?.join("Library/Application Support")
+    } else if cfg!(windows) {
+        var("APPDATA")?
+    } else {
+        var("XDG_CONFIG_HOME").or_else(|| Some(var("HOME")?.join(".config")))?
+    };
+    Some(base.join("db-unkernal/token"))
+}
+
+/// Reads the saved token, creating it on first use.
+fn saved_token(path: &std::path::Path) -> std::io::Result<String> {
+    if let Ok(text) = std::fs::read_to_string(path) {
+        let token = text.trim();
+        if token.len() == 48 && token.chars().all(|c| c.is_ascii_hexdigit()) {
+            return Ok(token.to_string());
+        }
+    }
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let _ = std::fs::remove_file(path);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let token = random_token();
+    std::io::Write::write_all(&mut options.open(path)?, token.as_bytes())?;
+    Ok(token)
+}
+
+const HEALTH: &str = concat!("db-unkernal-bridge ", env!("CARGO_PKG_VERSION"));
+
+/// Whether the program holding the port is a bridge, as after opening the app a second time.
+async fn bridge_is_running(port: u16) -> bool {
+    let ask = async {
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.ok()?;
+        let request = format!("GET /health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+        stream.write_all(request.as_bytes()).await.ok()?;
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).await.ok()?;
+        Some(reply.contains("db-unkernal-bridge"))
+    };
+    tokio::time::timeout(Duration::from_secs(2), ask).await.ok().flatten().unwrap_or(false)
 }
 
 fn random_token() -> String {
@@ -143,6 +209,29 @@ async fn forward(mut socket: WebSocket, target: Target) {
     let _ = socket.send(Message::Close(None)).await;
 }
 
+/// Lets a trusted page see whether the bridge is running. It reveals nothing else.
+async fn health(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    if !app.host_ok(&headers) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match header_str(&headers, header::ORIGIN).filter(|_| app.origin_ok(&headers)) {
+        Some(origin) => ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin.to_string())], HEALTH).into_response(),
+        None => HEALTH.into_response(),
+    }
+}
+
+/// Stops the bridge. Protected like the tunnel: the helper app has no window to close.
+async fn quit(State(app): State<Arc<App>>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
+    if !(app.host_ok(&headers) && app.origin_ok(&headers) && app.token_ok(&headers)) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    ws.protocols(["dbu.v1"]).on_upgrade(|mut socket| async move {
+        let _ = socket.send(Message::Close(None)).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        std::process::exit(0);
+    })
+}
+
 async fn asset(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Response {
     if !app.host_ok(&headers) {
         return StatusCode::FORBIDDEN.into_response();
@@ -168,18 +257,44 @@ async fn asset(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
 }
 
 fn router(app: Arc<App>) -> Router {
-    Router::new().route("/tunnel", get(tunnel)).fallback(get(asset)).with_state(app)
+    Router::new().route("/tunnel", get(tunnel)).route("/health", get(health)).route("/quit", get(quit)).fallback(get(asset)).with_state(app)
 }
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
     let args = Args::parse();
-    let token = args.token.filter(|t| !t.is_empty()).unwrap_or_else(random_token);
+    let invalid = |m: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, m.to_string());
+    let site = match &args.site {
+        Some(site) => Some(site_origin(site).ok_or_else(|| invalid("--site must look like https://example.com"))?),
+        None => None,
+    };
+    let token = match args.token.filter(|t| !t.is_empty()) {
+        Some(token) => token,
+        None if args.remember_token => saved_token(&token_file().ok_or_else(|| invalid("no home folder"))?)?,
+        None => random_token(),
+    };
+    let link = |port: u16| match &site {
+        Some(site) => format!("{site}/#token={token}"),
+        None => format!("http://127.0.0.1:{port}/#token={token}"),
+    };
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, args.port));
-    let listener = tokio::net::TcpListener::bind(address).await?;
+    let listener = match tokio::net::TcpListener::bind(address).await {
+        Ok(listener) => listener,
+        // Opening the app again brings the page back.
+        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse && args.remember_token && bridge_is_running(args.port).await => {
+            println!("db-unkernal is already running.");
+            if !args.no_open {
+                let _ = open::that(link(args.port));
+            }
+            return Ok(());
+        }
+        Err(e) => return Err(e),
+    };
     let port = listener.local_addr()?.port();
-    let app = Arc::new(App::new(port, token.clone(), args.allow_origins));
-    let url = format!("http://127.0.0.1:{port}/#token={token}");
+    let mut origins = args.allow_origins;
+    origins.extend(site.clone());
+    let app = Arc::new(App::new(port, token.clone(), origins));
+    let url = link(port);
     println!("db-unkernal bridge on {url}");
     println!("Keep this link private: it grants access to databases reachable from this machine.");
     if !args.no_open {
@@ -214,5 +329,28 @@ mod tests {
         let bad = headers("evil.example:7432", "https://evil.example", "dbu.v1, token.secre");
         assert!(!app.host_ok(&bad) && !app.origin_ok(&bad) && !app.token_ok(&bad));
         assert!(!app.origin_ok(&HeaderMap::new()));
+    }
+
+    #[test]
+    fn site_must_be_a_secure_origin() {
+        assert_eq!(site_origin("https://db.example/").as_deref(), Some("https://db.example"));
+        assert!(site_origin("http://localhost:8080").is_some());
+        for bad in ["http://db.example", "https://db.example/path", "https://a@db.example", "db.example", "https://"] {
+            assert!(site_origin(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn token_is_kept_private_and_reused() {
+        let folder = std::env::temp_dir().join(format!("dbu-test-{}", random_token()));
+        let path = folder.join("token");
+        let first = saved_token(&path).unwrap();
+        assert_eq!(saved_token(&path).unwrap(), first);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }

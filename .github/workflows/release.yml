@@ -1,0 +1,31 @@
+# Pushing a tag such as v0.1.0 builds the macOS helper and attaches it to a DRAFT release,
+# which you review and publish by hand. Set the repository variable SITE_URL to make the
+# app open your website.
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  macos:
+    runs-on: macos-latest # Apple Silicon
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: rustup target add wasm32-unknown-unknown
+      - name: Install the matching wasm-bindgen
+        run: |
+          version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/[^0-9.]/, "", $3); print $3 }' Cargo.lock)
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      - run: ./scripts/setup-toolchain.sh
+      - run: npm ci
+        working-directory: web
+      - run: ./scripts/package-mac.sh "$SITE_URL"
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+      - run: gh release create "$GITHUB_REF_NAME" dist/*.zip --draft --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

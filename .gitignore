@@ -6,3 +6,4 @@ dev/.pg/
 .DS_Store
 .toolchain/
 dev/.servers/
+dist/

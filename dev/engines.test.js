@@ -12,8 +12,11 @@ const SHOTS = process.env.SHOTS ?? ".pg";
 let bridge, browser, page, stopServers;
 const problems = [];
 
+// ONLY=mysql,qdrant limits which databases are tested.
+const only = process.env.ONLY?.split(",") ?? Object.keys(SERVERS);
+
 before(async () => {
-  stopServers = await startServers();
+  stopServers = await startServers(only);
   bridge = spawn(fileURLToPath(new URL("../target/debug/db-unkernal-bridge", import.meta.url)),
     ["--port", String(PORT), "--token", "engines-token", "--no-open"], { stdio: ["ignore", "pipe", "inherit"] });
   await new Promise((resolve) => bridge.stdout.once("data", resolve));
@@ -80,9 +83,10 @@ const cases = {
   },
 };
 
-for (const [engine, c] of Object.entries(cases)) {
+const chosen = Object.entries(cases).filter(([engine]) => only.includes(engine));
+for (const [engine, c] of chosen) {
   test(`${engine}: connect, write, browse a card`, async () => {
-    if (engine !== Object.keys(cases)[0]) await page.getByRole("button", { name: "New connection tab" }).click();
+    if (engine !== chosen[0][0]) await page.getByRole("button", { name: "New connection tab" }).click();
     await connect(engine, c.tls);
     // Redis starter text runs two commands; every other starter is one request.
     await panel().getByRole("button", { name: "Run query" }).click();

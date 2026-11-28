@@ -1,9 +1,19 @@
-import { PostgreSQL, sql } from "@codemirror/lang-sql";
+import { javascript } from "@codemirror/lang-javascript";
+import { Cassandra, MySQL, PostgreSQL, sql } from "@codemirror/lang-sql";
 import { Compartment, Prec } from "@codemirror/state";
 import { keymap } from "@codemirror/view";
 import { basicSetup, EditorView } from "codemirror";
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import type { Engine } from "./engines.ts";
 import { editorTheme } from "./theme.ts";
+
+const DIALECTS = { postgres: PostgreSQL, mysql: MySQL, cassandra: Cassandra };
+
+function highlighting(language: Engine["language"], schema?: Record<string, string[]>) {
+  if (language === "plain") return [];
+  if (language === "javascript") return javascript();
+  return sql({ dialect: DIALECTS[language], schema });
+}
 
 export interface EditorHandle {
   /** The selection if there is one, otherwise the whole document. */
@@ -19,9 +29,10 @@ interface Props {
   initial: string;
   onChange: (text: string) => void;
   tables: Record<string, string[]>;
+  language: Engine["language"];
 }
 
-export function Editor({ ref, onRun, initial, onChange, tables }: Props) {
+export function Editor({ ref, onRun, initial, onChange, tables, language: kind }: Props) {
   const parent = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   const run = useRef(onRun);
@@ -39,7 +50,7 @@ export function Editor({ ref, onRun, initial, onChange, tables }: Props) {
         editorTheme,
         EditorView.updateListener.of((u) => u.docChanged && changed.current(u.state.doc.toString())),
         basicSetup,
-        language.current.of(sql({ dialect: PostgreSQL })),
+        language.current.of(highlighting(kind)),
       ],
     });
     return () => view.current?.destroy();
@@ -47,9 +58,9 @@ export function Editor({ ref, onRun, initial, onChange, tables }: Props) {
 
   useEffect(() => {
     view.current?.dispatch({
-      effects: language.current.reconfigure(sql({ dialect: PostgreSQL, schema: tables })),
+      effects: language.current.reconfigure(highlighting(kind, tables)),
     });
-  }, [tables]);
+  }, [tables, kind]);
 
   useImperativeHandle(ref, () => ({
     open: (text: string) => {

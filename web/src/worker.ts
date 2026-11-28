@@ -1,5 +1,5 @@
 // Runs the WASM drivers off the main thread.
-import init, { Connection, schemaSql } from "./pkg/dbu_wasm.js";
+import init, { Connection } from "./pkg/dbu_wasm.js";
 import type { Request, Response } from "./protocol.ts";
 
 const ready = init();
@@ -29,7 +29,7 @@ self.onmessage = async ({ data }: MessageEvent<Request>) => {
         await get(data.handle).query(data.sql, data.limit, (event: unknown) => post({ id, event } as Response));
         break;
       case "schema":
-        await get(data.handle).query(schemaSql(), 100_000, (event: unknown) => post({ id, event } as Response));
+        result = await get(data.handle).schema();
         break;
       case "cancel":
         await get(data.handle).cancel();

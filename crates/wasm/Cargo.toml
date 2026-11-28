@@ -10,6 +10,11 @@ crate-type = ["cdylib"]
 [dependencies]
 dbu-core = { path = "../core" }
 dbu-postgres = { path = "../drivers/postgres" }
+dbu-mysql = { path = "../drivers/mysql" }
+dbu-redis = { path = "../drivers/redis" }
+dbu-mongodb = { path = "../drivers/mongodb" }
+dbu-cassandra = { path = "../drivers/cassandra" }
+dbu-http = { path = "../drivers/http" }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"

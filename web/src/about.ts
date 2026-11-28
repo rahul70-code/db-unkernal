@@ -1,5 +1,8 @@
 // Your details, shown in the About popup. Everything here is visible to anyone who uses
 // the app or reads its source. Rows with an empty value are hidden.
+/** Shown as the "source" row; hidden when empty. */
+export const REPO = "github.com/rahul70-code/db-unkernal";
+
 export const AUTHOR = {
   name: "Rahul Talreja",
   github: "rahul70-code",

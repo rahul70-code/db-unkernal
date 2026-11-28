@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Bot } from "./Bot.tsx";
+import { ENGINES, engineOf, type EngineId } from "./engines.ts";
 import { identity, notifyProfiles, upsertProfile } from "./profiles.ts";
 import { forgetPassword, hasPassword, loadPassword, savePassword } from "./vault.ts";
 
 export interface Profile {
+  /** Missing in connections saved before other databases existed: PostgreSQL. */
+  engine?: EngineId;
+  authDatabase?: string;
   name: string;
   host: string;
   port: number;
@@ -15,7 +19,7 @@ export interface Profile {
 }
 
 const blank: Profile = {
-  name: "", host: "localhost", port: 5432, user: "postgres",
+  engine: "postgres", name: "", host: "localhost", port: 5432, user: "postgres",
   database: "postgres", tls: "verify", caPem: "", readOnly: true,
 };
 
@@ -47,6 +51,14 @@ export function ConnectForm({ busy, error, onConnect, initial }: Props) {
     if (!remember) forgetPassword(identity(profile));
     notifyProfiles();
   };
+  const engine = engineOf(profile.engine);
+  function choose(id: EngineId) {
+    const { port, user, database } = ENGINES[id];
+    // A password typed for one kind of database should not be sent to another.
+    typed.current = false;
+    setPassword("");
+    setProfile({ ...profile, engine: id, port, user, database, authDatabase: "" });
+  }
   const submit = (e: FormEvent) => {
     e.preventDefault();
     onConnect(profile, password, remember);
@@ -58,16 +70,32 @@ export function ConnectForm({ busy, error, onConnect, initial }: Props) {
         say={busy ? "Knocking on the database door…" : error ? "I couldn't get in. Check the message below the form." : "Good questions, better insights. Where is your database?"} />
       <div className="card">
         <div className="brand"><img src="/favicon.svg" alt="" /><h1>db-unkernal</h1><span className="badge">wasm</span></div>
-        <p className="tagline">$ query postgres from your browser<span className="caret" /></p>
+        <p className="tagline">$ query {engine.label.split(" ")[0].toLowerCase()} from your browser<span className="caret" /></p>
         <p className="muted">Login and TLS run on this machine.</p>
       <form onSubmit={submit}>
+        <label className="wide">Database type
+          <select value={profile.engine ?? "postgres"} onChange={(e) => choose(e.target.value as EngineId)}>
+            {Object.entries(ENGINES).map(([id, e]) => <option key={id} value={id}>{e.label}</option>)}
+          </select>
+        </label>
         <label className="wide">Name<input value={profile.name} onChange={(e) => set("name", e.target.value)} placeholder="optional" /></label>
         <label className="host">Host<input required value={profile.host} onChange={(e) => set("host", e.target.value.trim())} /></label>
         <label className="port">Port<input required type="number" min={1} max={65535} value={profile.port}
           onChange={(e) => set("port", Number(e.target.value))} /></label>
-        <label>User<input required value={profile.user} onChange={(e) => set("user", e.target.value)} /></label>
-        <label>Password<input type="password" autoComplete="off" value={password} onChange={(e) => ((typed.current = true), setPassword(e.target.value))} /></label>
-        <label className="wide">Database<input required value={profile.database} onChange={(e) => set("database", e.target.value)} /></label>
+        {engine.userLabel && (
+          <label>{engine.userLabel}<input required={engine.userRequired} value={profile.user}
+            onChange={(e) => set("user", e.target.value)} /></label>
+        )}
+        <label className={engine.userLabel ? undefined : "wide"}>{engine.passwordLabel}<input type="password" autoComplete="off" value={password}
+          onChange={(e) => ((typed.current = true), setPassword(e.target.value))} /></label>
+        {engine.databaseLabel && (
+          <label className="wide">{engine.databaseLabel}<input required={engine.databaseRequired} value={profile.database}
+            onChange={(e) => set("database", e.target.value)} /></label>
+        )}
+        {engine.authDatabase && (
+          <label className="wide">Auth database<input value={profile.authDatabase ?? ""} placeholder="admin"
+            onChange={(e) => set("authDatabase", e.target.value)} /></label>
+        )}
         <label className="wide">TLS
           <select value={profile.tls} onChange={(e) => set("tls", e.target.value as Profile["tls"])}>
             <option value="verify">Verify certificate</option>

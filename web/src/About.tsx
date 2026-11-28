@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AUTHOR, gmailLink, mailtoLink, template } from "./about.ts";
+import { AUTHOR, gmailLink, mailtoLink, REPO, template } from "./about.ts";
 
 const Out = ({ href, children }: { href: string; children: ReactNode }) => (
   <a href={href} target="_blank" rel="noreferrer">{children}</a>
@@ -59,14 +59,15 @@ export function About({ onClose }: { onClose: () => void }) {
       <div className="about-body">
         <button className="ghost close-about" aria-label="Close" onClick={() => dialog.current?.close()}>×</button>
         <h2 id="about-title">About</h2>
-        <p><strong>db-unkernal</strong>: query your database from the browser. The Postgres protocol, login and TLS
-          are Rust compiled to WebAssembly; a small local bridge only forwards bytes.</p>
+        <p><strong>db-unkernal</strong>: query your database from the browser. Each database protocol, its login and
+          TLS are Rust compiled to WebAssembly; a small local bridge only forwards bytes.</p>
         <dl>
+          {REPO && (<><dt>source</dt><dd><Out href={`https://${REPO}`}>{REPO}</Out></dd></>)}
           <dt>author</dt><dd>{AUTHOR.name}</dd>
           {AUTHOR.github && (<><dt>github</dt><dd><Out href={`https://github.com/${AUTHOR.github}`}>github.com/{AUTHOR.github}</Out></dd></>)}
           {AUTHOR.email && (<><dt>email</dt><dd><a href={`mailto:${AUTHOR.email}`}>{AUTHOR.email}</a></dd></>)}
           <dt>version</dt><dd>0.1.0</dd>
-          <dt>databases</dt><dd>PostgreSQL</dd>
+          <dt>databases</dt><dd>PostgreSQL, MySQL, Redis, MongoDB, Cassandra, Qdrant</dd>
           <dt>license</dt><dd>MIT</dd>
         </dl>
         <p>Built on {BUILT_ON.map(([name, url], i) => (

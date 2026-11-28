@@ -1,124 +1,87 @@
-//! A byte stream to a TCP target, carried over a WebSocket to the bridge.
-//!
-//! The bridge sends one text message, `ok`, once the TCP connection is open.
-//! After that every binary message is raw bytes. Failures arrive as a close reason.
+//! Byte streams to a database: TCP carried over a WebSocket to the bridge, with optional TLS
+//! terminated here in the browser. The bridge sends one text message, `ok`, once the TCP
+//! connection is open. After that every binary message is raw bytes.
+
+mod tls;
+mod ws;
 
 use std::io;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-use futures_channel::{mpsc, oneshot};
-use futures_core::Stream;
+use dbu_core::Options;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use wasm_bindgen::{prelude::*, JsCast};
-use web_sys::{BinaryType, CloseEvent, MessageEvent, WebSocket};
 
-pub struct WsStream {
-    ws: WebSocket,
-    incoming: mpsc::UnboundedReceiver<Vec<u8>>,
-    pending: Vec<u8>,
-    offset: usize,
-    // Kept alive for as long as the socket can call them.
-    _on_message: Closure<dyn FnMut(MessageEvent)>,
-    _on_close: Closure<dyn FnMut(CloseEvent)>,
+pub use tls::Tls;
+pub use tokio::io::{AsyncReadExt, AsyncWriteExt};
+pub use ws::WsStream;
+
+/// `None` when TLS is switched off.
+pub fn tls_for(o: &Options) -> Result<Option<Tls>, String> {
+    match o.tls.as_str() {
+        "disable" => Ok(None),
+        "verify" => Tls::new(&o.host, true, o.ca_pem.as_deref()).map(Some),
+        "no-verify" => Tls::new(&o.host, false, None).map(Some),
+        other => Err(format!("unknown TLS mode: {other}")),
+    }
 }
 
-impl WsStream {
-    pub async fn connect(url: &str, token: &str) -> io::Result<Self> {
-        let protocols = js_sys::Array::of2(&"dbu.v1".into(), &format!("token.{token}").into());
-        let ws = WebSocket::new_with_str_sequence(url, &protocols)
-            .map_err(|_| io::Error::other("invalid bridge address or token"))?;
-        ws.set_binary_type(BinaryType::Arraybuffer);
+pub enum Stream {
+    Plain(WsStream),
+    Secure(Box<tokio_rustls::client::TlsStream<WsStream>>),
+}
 
-        let (data_tx, incoming) = mpsc::unbounded::<Vec<u8>>();
-        let (ready_tx, ready_rx) = oneshot::channel::<Result<(), String>>();
-        let ready = std::rc::Rc::new(std::cell::RefCell::new(Some(ready_tx)));
+impl Stream {
+    /// Opens a connection through the bridge, without TLS.
+    pub async fn plain(o: &Options) -> Result<Stream, String> {
+        WsStream::connect(&o.bridge_url, &o.token).await.map(Stream::Plain).map_err(|e| e.to_string())
+    }
 
-        let ready_msg = ready.clone();
-        let tx = data_tx.clone();
-        let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
-            if let Ok(buf) = e.data().dyn_into::<js_sys::ArrayBuffer>() {
-                let _ = tx.unbounded_send(js_sys::Uint8Array::new(&buf).to_vec());
-            } else if let Some(tx) = ready_msg.borrow_mut().take() {
-                let _ = tx.send(Ok(()));
-            }
-        });
-        let on_close = Closure::<dyn FnMut(CloseEvent)>::new(move |e: CloseEvent| {
-            if let Some(tx) = ready.borrow_mut().take() {
-                let reason = e.reason();
-                let _ = tx.send(Err(if reason.is_empty() {
-                    "bridge refused the connection (is it running, and is the token current?)".into()
-                } else {
-                    reason
-                }));
-            }
-            data_tx.close_channel();
-        });
-        ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
-        ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
-
-        let stream = Self {
-            ws,
-            incoming,
-            pending: Vec::new(),
-            offset: 0,
-            _on_message: on_message,
-            _on_close: on_close,
-        };
-        match ready_rx.await {
-            Ok(Ok(())) => Ok(stream),
-            Ok(Err(reason)) => Err(io::Error::other(reason)),
-            Err(_) => Err(io::Error::other("connection closed")),
+    /// Opens a connection that starts with TLS, if the options ask for it.
+    pub async fn open(o: &Options) -> Result<Stream, String> {
+        let stream = Stream::plain(o).await?;
+        match tls_for(o)? {
+            Some(tls) => stream.upgrade(&tls).await,
+            None => Ok(stream),
         }
     }
-}
 
-impl Drop for WsStream {
-    fn drop(&mut self) {
-        // Detach first: the closures are freed with this struct.
-        self.ws.set_onmessage(None);
-        self.ws.set_onclose(None);
-        let _ = self.ws.close();
-    }
-}
-
-impl AsyncRead for WsStream {
-    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
-        while self.offset == self.pending.len() {
-            match Pin::new(&mut self.incoming).poll_next(cx) {
-                Poll::Ready(Some(data)) => {
-                    self.pending = data;
-                    self.offset = 0;
-                }
-                Poll::Ready(None) => return Poll::Ready(Ok(())), // EOF
-                Poll::Pending => return Poll::Pending,
-            }
+    /// Starts TLS on a plain stream, for protocols that negotiate it first.
+    pub async fn upgrade(self, tls: &Tls) -> Result<Stream, String> {
+        match self {
+            Stream::Plain(ws) => tls.handshake(ws).await.map(|s| Stream::Secure(Box::new(s))).map_err(|e| e.to_string()),
+            secure => Ok(secure),
         }
-        let n = buf.remaining().min(self.pending.len() - self.offset);
-        let start = self.offset;
-        buf.put_slice(&self.pending[start..start + n]);
-        self.offset += n;
-        Poll::Ready(Ok(()))
+    }
+
+    pub fn is_secure(&self) -> bool {
+        matches!(self, Stream::Secure(_))
     }
 }
 
-impl AsyncWrite for WsStream {
-    fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
-        if self.ws.ready_state() != WebSocket::OPEN {
-            return Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()));
+macro_rules! delegate {
+    ($self:ident, $method:ident, $($arg:expr),*) => {
+        match $self.get_mut() {
+            Stream::Plain(s) => Pin::new(s).$method($($arg),*),
+            Stream::Secure(s) => Pin::new(s).$method($($arg),*),
         }
-        Poll::Ready(
-            self.ws
-                .send_with_u8_array(buf)
-                .map(|()| buf.len())
-                .map_err(|_| io::Error::other("websocket send failed")),
-        )
+    };
+}
+
+impl AsyncRead for Stream {
+    fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        delegate!(self, poll_read, cx, buf)
     }
-    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
+}
+
+impl AsyncWrite for Stream {
+    fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+        delegate!(self, poll_write, cx, buf)
     }
-    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        let _ = self.ws.close();
-        Poll::Ready(Ok(()))
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        delegate!(self, poll_flush, cx)
+    }
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        delegate!(self, poll_shutdown, cx)
     }
 }

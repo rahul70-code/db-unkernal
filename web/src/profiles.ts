@@ -4,7 +4,9 @@ import type { Profile } from "./ConnectForm.tsx";
 const KEY = "dbu.profiles";
 
 /** What a password belongs to. The display name is deliberately not part of it. */
-export const identity = (p: Profile) => `${p.user}@${p.host}:${p.port}/${p.database}`;
+// PostgreSQL keeps the original form, so passwords saved before other databases still match.
+export const identity = (p: Profile) =>
+  `${p.engine && p.engine !== "postgres" ? `${p.engine}://` : ""}${p.user}@${p.host}:${p.port}/${p.database}`;
 export const label = (p: Profile) => p.name || identity(p);
 
 function load(): Profile[] {

@@ -57,11 +57,11 @@ export function textTable(result: ResultSet, maxRows = 100): string {
 
 export type Schema = Record<string, [name: string, type: string][]>;
 
-export const HELP = `\\dt          list tables
-\\d <table>   describe a table
+export const HELP = `\\dt          list tables, collections or key groups
+\\d <name>    describe one
 \\clear       clear the console
 \\help        this help
-Anything else is sent to the database as SQL. ↑/↓ history, Ctrl+C cancels.`;
+Anything else is sent to the database as written. ↑/↓ history, Ctrl+C cancels.`;
 
 /** Answers a backslash command from the loaded schema, without asking the server. */
 export function metaCommand(input: string, schema: Schema): string {

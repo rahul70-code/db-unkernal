@@ -4,7 +4,8 @@ import { Console, type Line } from "./Console.tsx";
 import { call } from "./client.ts";
 import { ConnectForm, type Profile } from "./ConnectForm.tsx";
 import { Editor, type EditorHandle } from "./Editor.tsx";
-import { HELP, isDestructive, metaCommand, textTable, toCsv, toJson, type Cell, type ResultSet, type Schema } from "./format.ts";
+import { engineOf, type Engine } from "./engines.ts";
+import { HELP, metaCommand, textTable, toCsv, toJson, type Cell, type ResultSet, type Schema } from "./format.ts";
 import { Grid } from "./Grid.tsx";
 import { History } from "./History.tsx";
 import { Loader } from "./Loader.tsx";
@@ -48,6 +49,7 @@ interface Session {
   label: string;
   database: string;
   readOnly: boolean;
+  engine: Engine;
 }
 
 function collect(results: ResultSet[]) {
@@ -96,7 +98,9 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
   const [status, setStatus] = useState("");
   const [limit, setLimit] = useState(saved.limit ?? 1000);
   const [profile, setProfile] = useState(saved.profile);
-  const sqlText = useRef(saved.sql ?? "SELECT version();");
+  const sqlText = useRef(saved.sql ?? engineOf(saved.profile?.engine).starter);
+  // The kind of database the editor text was written for.
+  const sqlEngine = useRef(saved.profile?.engine ?? "postgres");
   const [, setVersion] = useState(0);
   const [view, setView] = useState<"results" | "console" | "history">("results");
   const [lines, setLines] = useState<Line[]>([]);
@@ -129,11 +133,9 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
   }, [session, running, connecting, profile]);
 
   async function loadSchema(handle: number) {
-    const sets: ResultSet[] = [];
-    await call({ method: "schema", handle }, collect(sets));
+    const fields = await call<{ container: string; name: string; kind: string }[]>({ method: "schema", handle });
     const tables: Schema = {};
-    for (const [namespace, table, column, type] of (sets[0]?.rows ?? []) as string[][])
-      (tables[`${namespace}.${table}`] ??= []).push([column, type]);
+    for (const { container, name, kind } of fields) (tables[container] ??= []).push([name, kind]);
     setSchema(tables);
   }
 
@@ -147,6 +149,8 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
       const handle = await call<number>({
         method: "connect",
         options: {
+          engine: profile.engine ?? "postgres",
+          authDatabase: profile.authDatabase ?? "",
           bridgeUrl: `${scheme}://${location.host}/tunnel?${target}`,
           token,
           host: profile.host,
@@ -161,6 +165,13 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
       if (closed.current) return void call({ method: "disconnect", handle });
       live.current = { handle, label: profile.name || `${profile.database}@${profile.host}`, running: false };
       setProfile(profile);
+      const engine = engineOf(profile.engine);
+      if ((profile.engine ?? "postgres") !== sqlEngine.current) {
+        sqlEngine.current = profile.engine ?? "postgres";
+        sqlText.current = engine.starter;
+        onSave({ sql: engine.starter });
+        setResults([]);
+      }
       onSave({ profile });
       // `keep` is undefined when connecting from the side panel: leave storage as it is.
       if (keep) {
@@ -176,7 +187,7 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
       // Oldest first, so ↑ in the console recalls the most recent statement.
       history.current = getHistory().filter((e) => e.connection === label).map((e) => e.sql).reverse();
       setLines([{ kind: "info", text: `Connected to ${profile.database} on ${profile.host}:${profile.port}\n\n${HELP}` }]);
-      setSession({ handle, label, database: profile.database, readOnly: profile.readOnly, title: `${profile.user}@${profile.host}/${profile.database}` });
+      setSession({ handle, label, database: profile.database, readOnly: profile.readOnly, engine, title: `${profile.user ? `${profile.user}@` : ""}${profile.host}${profile.database ? `/${profile.database}` : `:${profile.port}`}` });
       loadSchema(handle).catch((e) => setError(message(e)));
     } catch (e) {
       setError(message(e));
@@ -214,7 +225,7 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
   };
 
   function command(input: string) {
-    const prompt: Line = { kind: "input", text: `${session!.database}=# ${input}` };
+    const prompt: Line = { kind: "input", text: `${session!.engine.prompt(session!.database)} ${input}` };
     if (input === "\\clear") return setLines([]);
     if (input.startsWith("\\")) return log(prompt, { kind: "output", text: metaCommand(input, schema) });
     void run(input);
@@ -224,7 +235,7 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
     if (!session || running) return;
     const sql = (typed ?? editor.current!.text()).trim();
     if (!sql) return;
-    if (isDestructive(sql) && !confirm("This statement can destroy data. Run it?")) return;
+    if (session.engine.destructive(sql) && !confirm("This can destroy data. Run it?")) return;
     const connection = live.current;
     if (!connection) return;
     const stale = () => live.current !== connection;
@@ -236,7 +247,7 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
     const add = collect(sets);
     setResults([]);
     setActive(0);
-    log({ kind: "input", text: `${session.database}=# ${sql}` });
+    log({ kind: "input", text: `${session.engine.prompt(session.database)} ${sql}` });
     const started = performance.now();
     try {
       await call({ method: "query", handle: session.handle, sql, limit }, (event) => {
@@ -254,7 +265,7 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
         ...sets.map((set): Line => ({ kind: "output", text: set.columns.length ? textTable(set) : `OK, ${set.affected} rows affected` })),
         { kind: "info", text: took },
       );
-      if (/\b(create|drop|alter)\b/i.test(sql)) loadSchema(session.handle).catch((e) => setError(message(e)));
+      if (session.engine.changesSchema(sql)) loadSchema(session.handle).catch((e) => setError(message(e)));
     } catch (e) {
       if (stale()) return;
       setError(message(e));
@@ -275,7 +286,7 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
   const tables = Object.entries(schema).filter(([t]) => t.toLowerCase().includes(filter.toLowerCase()));
   const mood: Mood = running ? "busy" : error ? "error" : status.startsWith("Finished") ? "ok" : "idle";
   const say = {
-    idle: "Hi! Write some SQL, or press ▶ on a table card to start one.",
+    idle: `Hi! ${session.engine.hint}, or press ▶ on a card to start.`,
     busy: "Running your query…",
     error: "That didn't work. The details are below.",
     ok: result?.columns.length
@@ -283,8 +294,7 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
       : `Done. ${result?.affected ?? 0} rows affected.`,
   }[mood];
   const preview = (table: string) => {
-    const quoted = table.split(".").map((part) => `"${part.replaceAll('"', '""')}"`).join(".");
-    editor.current!.replace(`SELECT * FROM ${quoted} LIMIT 100;`);
+    editor.current!.replace(session.engine.preview(table));
   };
 
   return (
@@ -300,11 +310,11 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
       </header>
       <nav aria-label="Schema" inert={!sidebar}>
         <div className="nav-head">
-          <span className="label">Tables · {Object.keys(schema).length}</span>
+          <span className="label">{session.engine.containers} · {Object.keys(schema).length}</span>
           <button className="ghost" title="Refresh schema" aria-label="Refresh schema"
             onClick={() => loadSchema(session.handle).catch((e) => setError(message(e)))}>⟳</button>
         </div>
-        <input aria-label="Filter tables" placeholder="filter…" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <input aria-label="Filter cards" placeholder="filter…" value={filter} onChange={(e) => setFilter(e.target.value)} />
         {tables.map(([table, columns], index) => (
           <details key={table} style={{ animationDelay: `${Math.min(index, 12) * 40}ms` }} className="card-table" open={Object.keys(schema).length <= 8}>
             <summary>
@@ -320,7 +330,7 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
             </ul>
           </details>
         ))}
-        {tables.length === 0 && <p className="muted">No tables.</p>}
+        {tables.length === 0 && <p className="muted">Nothing to show.</p>}
       </nav>
       <aside>
         <Bot mood={mood} say={say} />
@@ -329,19 +339,20 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
       <div className="sql-column">
         <div className={running ? "panel editor-panel busy" : "panel editor-panel"}>
           <div className="panel-head">
-            <span className="file"><DbIcon />SQL</span>
+            <span className="file"><DbIcon />{session.engine.title}</span>
             <span className="spacer" />
             <label>Row limit
               <select value={limit} onChange={(e) => (setLimit(Number(e.target.value)), onSave({ limit: Number(e.target.value) }))}>
                 {[100, 1000, 10000, 100000].map((n) => <option key={n}>{n}</option>)}
               </select>
             </label>
-            <button disabled={!running} onClick={cancel}>Cancel</button>
+            <button disabled={!running || !session.engine.canCancel} onClick={cancel}
+              title={session.engine.canCancel ? undefined : "This database cannot cancel a running request"}>Cancel</button>
             <button className="play" aria-label="Run query" title="Run (⌘/Ctrl+Enter)" onClick={() => run()} disabled={running}>
               {running ? <span className="spinner" /> : "▶"}
             </button>
           </div>
-          <Editor ref={editor} onRun={() => run()} tables={editorTables} initial={sqlText.current}
+          <Editor key={session.handle} language={session.engine.language} ref={editor} onRun={() => run()} tables={editorTables} initial={sqlText.current}
             onChange={(sql) => {
               sqlText.current = sql;
               onSave({ sql });
@@ -375,7 +386,7 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
               editor.current!.open(sql);
             }} />
           ) : view === "console" ? (
-            <Console history={history.current} lines={lines} prompt={`${session.database}=#`} running={running} onSubmit={command} onCancel={cancel} />
+            <Console history={history.current} lines={lines} prompt={session.engine.prompt(session.database)} running={running} onSubmit={command} onCancel={cancel} />
           ) : (
             <>
               {error && <pre className="error" role="alert">{error}</pre>}
@@ -406,7 +417,7 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
       <footer>
         <span role="status">{status || "Ready"}</span>
         <span className="spacer" />
-        <span>postgres · rust/wasm driver · local bridge</span>
+        <span>{session.engine.label} · rust/wasm driver · local bridge</span>
       </footer>
     </div>
   );

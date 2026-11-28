@@ -1,0 +1,10 @@
+[package]
+name = "dbu-redis"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dbu-core = { path = "../../core" }
+dbu-transport = { path = "../../transport" }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }

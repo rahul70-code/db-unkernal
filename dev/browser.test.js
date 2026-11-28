@@ -250,7 +250,9 @@ test("editor and output can be resized by mouse and keyboard", async () => {
 test("about popup shows the author and a mail template", async () => {
   await page.getByRole("button", { name: "About" }).click();
   const dialog = page.getByRole("dialog", { name: "About" });
-  await dialog.getByRole("link", { name: "github.com/rahul70-code" }).waitFor();
+  await dialog.getByRole("link", { name: "github.com/rahul70-code", exact: true }).waitFor();
+  const source = dialog.getByRole("link", { name: "github.com/rahul70-code/db-unkernal" });
+  assert.equal(await source.getAttribute("href"), "https://github.com/rahul70-code/db-unkernal");
   await dialog.getByLabel("Your name").fill("Sam");
   assert.match(await dialog.getByLabel("Message").inputValue(), /^Hi Rahul,[\s\S]*Sam$/);
   await page.waitForTimeout(400);

@@ -1,68 +1,28 @@
-//! TLS for tokio-postgres inside the browser. The bridge only ever sees ciphertext.
+//! Adapts the shared TLS to tokio-postgres.
 
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::Arc;
 use std::task::{Context, Poll};
 
-use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::crypto::{ring, CryptoProvider};
-use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
-use rustls_pki_types::{pem::PemObject, CertificateDer, ServerName, UnixTime};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_postgres::tls::{ChannelBinding, TlsConnect, TlsStream};
-use tokio_rustls::{client, TlsConnector};
+use tokio_rustls::client;
 
-use dbu_transport::WsStream;
+use dbu_transport::{Tls, WsStream};
 
 #[derive(Clone)]
-pub struct Tls {
-    config: Arc<ClientConfig>,
-    host: String,
-}
-
-impl Tls {
-    /// `ca_pem` replaces the public roots. `verify = false` accepts any certificate.
-    pub fn new(host: &str, verify: bool, ca_pem: Option<&str>) -> Result<Self, String> {
-        let provider = Arc::new(ring::default_provider());
-        let builder = ClientConfig::builder_with_provider(provider.clone())
-            .with_safe_default_protocol_versions()
-            .map_err(|e| e.to_string())?;
-        let config = if !verify {
-            builder
-                .dangerous()
-                .with_custom_certificate_verifier(Arc::new(NoVerify(provider)))
-                .with_no_client_auth()
-        } else {
-            let mut roots = RootCertStore::empty();
-            match ca_pem {
-                Some(pem) => {
-                    for cert in CertificateDer::pem_slice_iter(pem.as_bytes()) {
-                        let cert = cert.map_err(|e| format!("invalid CA certificate: {e}"))?;
-                        roots.add(cert).map_err(|e| format!("invalid CA certificate: {e}"))?;
-                    }
-                }
-                None => roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned()),
-            }
-            builder.with_root_certificates(roots).with_no_client_auth()
-        };
-        Ok(Self { config: Arc::new(config), host: host.to_string() })
-    }
-}
+pub struct Connector(pub Tls);
 
 pub struct Stream(client::TlsStream<WsStream>);
 
-impl TlsConnect<WsStream> for Tls {
+impl TlsConnect<WsStream> for Connector {
     type Stream = Stream;
     type Error = io::Error;
     type Future = Pin<Box<dyn Future<Output = io::Result<Stream>>>>;
 
     fn connect(self, stream: WsStream) -> Self::Future {
-        Box::pin(async move {
-            let name = ServerName::try_from(self.host).map_err(io::Error::other)?;
-            TlsConnector::from(self.config).connect(name, stream).await.map(Stream)
-        })
+        Box::pin(async move { self.0.handshake(stream).await.map(Stream) })
     }
 }
 
@@ -87,40 +47,5 @@ impl AsyncWrite for Stream {
     }
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         Pin::new(&mut self.0).poll_shutdown(cx)
-    }
-}
-
-#[derive(Debug)]
-struct NoVerify(Arc<CryptoProvider>);
-
-impl ServerCertVerifier for NoVerify {
-    fn verify_server_cert(
-        &self,
-        _: &CertificateDer<'_>,
-        _: &[CertificateDer<'_>],
-        _: &ServerName<'_>,
-        _: &[u8],
-        _: UnixTime,
-    ) -> Result<ServerCertVerified, rustls::Error> {
-        Ok(ServerCertVerified::assertion())
-    }
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls12_signature(message, cert, dss, &self.0.signature_verification_algorithms)
-    }
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        rustls::crypto::verify_tls13_signature(message, cert, dss, &self.0.signature_verification_algorithms)
-    }
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.0.signature_verification_algorithms.supported_schemes()
     }
 }

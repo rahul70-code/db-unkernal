@@ -24,7 +24,8 @@ const MAX_SQL = 20_000;
 
 /** Best effort: text that may carry a credential is not written to disk. */
 export const looksSensitive = (sql: string) =>
-  /password|passwd|secret|api[_-]?key|token|identified\s+by|:\/\/[^\s/]+:[^\s/]+@/i.test(sql);
+  /password|passwd|\bpwd\b|secret|api[_-]?key|token|identified\s+by|requirepass|masterauth|:\/\/[^\s/]+:[^\s/]+@/i.test(sql) ||
+  /^\s*(auth|hello|acl\s+setuser)\b/im.test(sql);
 
 export const addEntry = (entries: HistoryEntry[], entry: HistoryEntry): HistoryEntry[] =>
   looksSensitive(entry.sql) || entry.sql.length > MAX_SQL ? entries : [entry, ...entries].slice(0, MAX_ENTRIES);

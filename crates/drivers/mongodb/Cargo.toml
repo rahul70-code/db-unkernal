@@ -1,0 +1,17 @@
+[package]
+name = "dbu-mongodb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+dbu-core = { path = "../../core" }
+dbu-transport = { path = "../../transport" }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+bson = { version = "2", features = [] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+hmac = "0.12"
+pbkdf2 = "0.12"
+base64 = "0.22"
+getrandom = { version = "0.3", features = ["wasm_js"] }

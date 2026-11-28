@@ -4,33 +4,17 @@ mod tls;
 
 use std::pin::pin;
 
-use dbu_core::Event;
+use dbu_core::{Driver, Emit, Event, Field, Options, Result, BATCH};
 use dbu_transport::WsStream;
 use futures_util::StreamExt;
 use tokio_postgres::config::SslMode;
 use tokio_postgres::{Client, Config, SimpleQueryMessage};
 
-const BATCH: usize = 500;
-
-pub struct Options {
-    /// WebSocket URL of the bridge, already carrying the target host and port.
-    pub bridge_url: String,
-    pub token: String,
-    pub host: String,
-    pub user: String,
-    pub password: String,
-    pub database: String,
-    /// `disable`, `verify` or `no-verify`.
-    pub tls: String,
-    pub ca_pem: Option<String>,
-    pub read_only: bool,
-}
-
 pub struct Postgres {
     client: Client,
     bridge_url: String,
     token: String,
-    tls: Option<tls::Tls>,
+    tls: Option<tls::Connector>,
 }
 
 fn message(e: tokio_postgres::Error) -> String {
@@ -51,13 +35,8 @@ fn message(e: tokio_postgres::Error) -> String {
 }
 
 impl Postgres {
-    pub async fn connect(o: Options) -> Result<Self, String> {
-        let tls = match o.tls.as_str() {
-            "disable" => None,
-            "verify" => Some(tls::Tls::new(&o.host, true, o.ca_pem.as_deref())?),
-            "no-verify" => Some(tls::Tls::new(&o.host, false, None)?),
-            other => return Err(format!("unknown TLS mode: {other}")),
-        };
+    pub async fn connect(o: Options) -> Result<Self> {
+        let tls = dbu_transport::tls_for(&o)?.map(tls::Connector);
         let mut config = Config::new();
         config
             .user(&o.user)
@@ -89,10 +68,12 @@ impl Postgres {
         }
         Ok(Self { client, bridge_url: o.bridge_url, token: o.token, tls })
     }
+}
 
+impl Driver for Postgres {
     /// Runs one or more statements, keeping at most `limit` rows per result set.
     /// Extra rows are discarded rather than cancelled, so writes are never rolled back.
-    pub async fn query(&self, sql: &str, limit: usize, mut emit: impl FnMut(Event)) -> Result<(), String> {
+    async fn query(&self, sql: &str, limit: usize, emit: Emit<'_>) -> Result<()> {
         let stream = self.client.simple_query_raw(sql).await.map_err(message)?;
         let mut stream = pin!(stream);
         let mut batch: Vec<Vec<Option<String>>> = Vec::new();
@@ -129,7 +110,7 @@ impl Postgres {
     }
 
     /// Asks the server to cancel the running statement, over a second connection.
-    pub async fn cancel(&self) -> Result<(), String> {
+    async fn cancel(&self) -> Result<()> {
         let stream = WsStream::connect(&self.bridge_url, &self.token).await.map_err(|e| e.to_string())?;
         let token = self.client.cancel_token();
         match &self.tls {
@@ -138,10 +119,25 @@ impl Postgres {
         }
         .map_err(message)
     }
+
+    async fn schema(&self) -> Result<Vec<Field>> {
+        let messages = self.client.simple_query(SCHEMA_SQL).await.map_err(message)?;
+        Ok(messages
+            .iter()
+            .filter_map(|m| match m {
+                SimpleQueryMessage::Row(row) => Some(Field::new(
+                    format!("{}.{}", row.get(0)?, row.get(1)?),
+                    row.get(2)?,
+                    row.get(3)?,
+                )),
+                _ => None,
+            })
+            .collect())
+    }
 }
 
 /// Columns of every user table and view: schema, table, column, type.
-pub const SCHEMA_SQL: &str = "SELECT n.nspname, c.relname, a.attname, format_type(a.atttypid, a.atttypmod) \
+const SCHEMA_SQL: &str = "SELECT n.nspname, c.relname, a.attname, format_type(a.atttypid, a.atttypmod) \
 FROM pg_catalog.pg_class c \
 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
 JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped \

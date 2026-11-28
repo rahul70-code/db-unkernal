@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { DbIcon } from "./Bot.tsx";
 import type { Profile } from "./ConnectForm.tsx";
+import { engineOf } from "./engines.ts";
 import { getProfiles, identity, label, notifyProfiles, removeProfile, subscribeProfiles } from "./profiles.ts";
 import { forgetPassword, hasPassword } from "./vault.ts";
 
@@ -26,6 +27,7 @@ export function SavedList({ shown, onOpen }: { shown: boolean; onOpen: (profile:
               <button className="open" title="Open this database" onClick={() => onOpen(profile)}>
                 <span><DbIcon />{label(profile)}</span>
                 <small>{profile.host}:{profile.port}/{profile.database}</small>
+                <small>{engineOf(profile.engine).label}</small>
                 <small>{profile.user}{profile.readOnly ? " · read-only" : ""}{hasPassword(identity(profile)) ? " · 🔑 saved" : ""}</small>
               </button>
               <div>

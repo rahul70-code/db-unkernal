@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/transport", "crates/drivers/postgres", "crates/wasm", "crates/bridge"]
+members = ["crates/core", "crates/transport", "crates/drivers/postgres", "crates/drivers/mysql", "crates/drivers/redis", "crates/drivers/mongodb", "crates/drivers/cassandra", "crates/drivers/http", "crates/wasm", "crates/bridge"]
 default-members = ["crates/bridge"]
 
 [workspace.package]

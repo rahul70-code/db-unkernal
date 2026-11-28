@@ -1,4 +1,6 @@
 export interface ConnectOptions {
+  engine: string;
+  authDatabase?: string;
   bridgeUrl: string;
   token: string;
   host: string;

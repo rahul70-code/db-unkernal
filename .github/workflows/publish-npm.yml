@@ -1,4 +1,5 @@
-# Run by hand from the Actions tab. Needs the repository secret NPM_TOKEN.
+# Run by hand from the Actions tab. No token: each npm package names this repository and file as
+# its trusted publisher, and npm checks the workflow's identity (OIDC).
 name: publish-npm
 on: workflow_dispatch
 permissions:
@@ -58,13 +59,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write # npm provenance
+      id-token: write # trusted publishing and provenance
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
       - uses: actions/download-artifact@v4
         with:
           pattern: helper-*
@@ -74,6 +74,8 @@ jobs:
             mkdir -p "bins" && cp -R "$dir" "bins/${dir#artifacts/helper-}"
           done
           node npm/make-packages.mjs bins out
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm --version
       # Platform packages first, so the launcher never points at something missing.
       - run: |
           version=$(node -p "require('./out/db-unkernal/package.json').version")
@@ -82,5 +84,3 @@ jobs:
             if npm view "$name@$version" version >/dev/null 2>&1; then echo "$name@$version exists"; continue; fi
             npm publish "./$dir" --provenance --access public
           done
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

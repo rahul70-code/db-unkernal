@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Bot } from "./Bot.tsx";
+import { publicRelay, relay } from "./bridge.ts";
 import { Helper } from "./Helper.tsx";
 import { ENGINES, engineOf, type EngineId } from "./engines.ts";
-import { identity, notifyProfiles, upsertProfile } from "./profiles.ts";
+import { identity, keyIdentity, notifyProfiles, upsertProfile } from "./profiles.ts";
 import { forgetPassword, hasPassword, loadPassword, savePassword } from "./vault.ts";
 
 export interface Profile {
@@ -16,18 +17,21 @@ export interface Profile {
   database: string;
   tls: "disable" | "verify" | "no-verify";
   caPem: string;
+  tlsServerName?: string;
+  /** Public, so it is saved with the connection. The private key never is part of a profile. */
+  clientCertPem?: string;
   readOnly: boolean;
 }
 
 const blank: Profile = {
-  engine: "postgres", name: "", host: "localhost", port: 5432, user: "postgres",
+  engine: "postgres", name: "", host: relay ? "" : "localhost", port: 5432, user: "postgres",
   database: "postgres", tls: "verify", caPem: "", readOnly: true,
 };
 
 interface Props {
   busy: boolean;
   error: string;
-  onConnect: (profile: Profile, password: string, remember: boolean) => void;
+  onConnect: (profile: Profile, password: string, remember: boolean, clientKey: string) => void;
   initial?: Profile;
   onDemo: () => void;
   /** False when the page was not opened from a bridge. */
@@ -35,10 +39,18 @@ interface Props {
 }
 
 export function ConnectForm({ busy, error, onConnect, initial, onDemo, hasBridge }: Props) {
-  const [profile, setProfile] = useState<Profile>(initial && initial.engine !== "demo" ? initial : blank);
+  const [profile, setProfile] = useState<Profile>(() => {
+    const start = initial && initial.engine !== "demo" ? initial : blank;
+    // Across the internet, an unencrypted login is never offered.
+    return publicRelay && start.tls === "disable" ? { ...start, tls: "verify" } : start;
+  });
   const [password, setPassword] = useState("");
   const [remember, setRemember] = useState(() => hasPassword(identity(initial ?? blank)));
   const typed = useRef(false);
+  const [clientKey, setClientKey] = useState("");
+  useEffect(() => {
+    if (initial) void loadPassword(keyIdentity(initial)).then((k) => k !== undefined && setClientKey((now) => now || k));
+  }, []);
   useEffect(() => {
     // Fill in a remembered password, unless the user has started typing one.
     if (initial) void loadPassword(identity(initial)).then((p) => p !== undefined && !typed.current && setPassword(p));
@@ -46,13 +58,18 @@ export function ConnectForm({ busy, error, onConnect, initial, onDemo, hasBridge
   const set = <K extends keyof Profile>(key: K, value: Profile[K]) => {
     // A password filled in for one login must not follow an edit to a different one.
     if ((key === "host" || key === "port" || key === "user") && !typed.current) setPassword("");
+    if (key === "host" || key === "port" || key === "user") setClientKey("");
     setProfile({ ...profile, [key]: value });
   };
 
   const save = async () => {
     upsertProfile(profile);
     if (remember && password) await savePassword(identity(profile), password);
-    if (!remember) forgetPassword(identity(profile));
+    if (remember && clientKey) await savePassword(keyIdentity(profile), clientKey);
+    if (!remember) {
+      forgetPassword(identity(profile));
+      forgetPassword(keyIdentity(profile));
+    }
     notifyProfiles();
   };
   const engine = engineOf(profile.engine);
@@ -61,11 +78,12 @@ export function ConnectForm({ busy, error, onConnect, initial, onDemo, hasBridge
     // A password typed for one kind of database should not be sent to another.
     typed.current = false;
     setPassword("");
+    setClientKey("");
     setProfile({ ...profile, engine: id, port, user, database, authDatabase: "" });
   }
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    onConnect(profile, password, remember);
+    onConnect(profile, password, remember, profile.tls === "verify" ? clientKey : "");
   };
 
   return (
@@ -75,7 +93,7 @@ export function ConnectForm({ busy, error, onConnect, initial, onDemo, hasBridge
       <div className="card">
         <div className="brand"><img src="/favicon.svg" alt="" /><h1>db-unkernal</h1><span className="badge">wasm</span></div>
         <p className="tagline">$ query {engine.label.split(" ")[0].toLowerCase()} from your browser<span className="caret" /></p>
-        <p className="muted">Login and TLS run on this machine.</p>
+        <p className="muted">Login and TLS run in your browser.</p>
         <button type="button" className={hasBridge ? "demo" : "demo primary"} disabled={busy} onClick={onDemo}>
           ▶ Try in browser <small>sample data · nothing to install</small>
         </button>
@@ -108,15 +126,27 @@ export function ConnectForm({ busy, error, onConnect, initial, onDemo, hasBridge
           <select value={profile.tls} onChange={(e) => set("tls", e.target.value as Profile["tls"])}>
             <option value="verify">Verify certificate</option>
             <option value="no-verify">Encrypt, don't verify (unsafe)</option>
-            <option value="disable">Off (local databases)</option>
+            {!publicRelay && <option value="disable">Off (local databases)</option>}
           </select>
         </label>
         {profile.tls === "verify" && (
           <label className="wide">CA certificate<textarea rows={3} value={profile.caPem} onChange={(e) => set("caPem", e.target.value)}
             placeholder="PEM; leave empty for public certificate authorities" /></label>
         )}
+        {profile.tls === "verify" && (
+          <details className="wide certs" open={Boolean(profile.clientCertPem || profile.tlsServerName)}>
+            <summary>Advanced TLS: client certificate</summary>
+            <label>Certificate is issued to<input value={profile.tlsServerName ?? ""} placeholder="same as host"
+              onChange={(e) => set("tlsServerName", e.target.value.trim())} /></label>
+            <label>Client certificate<textarea rows={3} value={profile.clientCertPem ?? ""} placeholder="PEM"
+              onChange={(e) => set("clientCertPem", e.target.value)} /></label>
+            <label>Client private key<textarea rows={3} value={clientKey} spellCheck={false} autoComplete="off"
+              placeholder="unencrypted PEM; saved only with “Remember password”, encrypted"
+              onChange={(e) => setClientKey(e.target.value)} /></label>
+          </details>
+        )}
         <label className="check wide"><input type="checkbox" checked={remember}
-          onChange={(e) => setRemember(e.target.checked)} />Remember password (encrypted in this browser)</label>
+          onChange={(e) => setRemember(e.target.checked)} />Remember password and key (encrypted in this browser)</label>
         <label className="check wide"><input type="checkbox" checked={profile.readOnly}
           onChange={(e) => set("readOnly", e.target.checked)} />Read-only session (a guard, not a permission)</label>
         <div className="actions wide">

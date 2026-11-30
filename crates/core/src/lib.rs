@@ -19,6 +19,11 @@ pub struct Options {
     /// `disable`, `verify` or `no-verify`.
     pub tls: String,
     pub ca_pem: Option<String>,
+    /// The name expected in the server's certificate, when it differs from the host connected to.
+    pub tls_server_name: Option<String>,
+    /// A client certificate and its unencrypted private key, for servers that require one.
+    pub client_cert_pem: Option<String>,
+    pub client_key_pem: Option<String>,
     pub read_only: bool,
 }
 

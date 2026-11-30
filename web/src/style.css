@@ -339,3 +339,10 @@ aside { container-type: size; }
 .notice a.download { display: block; margin: 8px 0; padding: 9px; text-align: center; text-decoration: none; font-weight: 650;
   color: var(--text); border: 1px solid var(--accent); border-radius: 8px; background: var(--accent-soft); }
 .notice a.download small { display: block; font: 11px var(--mono); opacity: .7; }
+.card form .wide.primary { padding: 10px; }
+.signin { height: 100vh; }
+.caveats p { margin: 6px 0; }
+.caveats strong { color: var(--text); }
+.caveats a { color: var(--accent); }
+.certs summary { cursor: pointer; font: 11px var(--mono); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
+.card .certs label { margin-top: 10px; }

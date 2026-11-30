@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AUTHOR, gmailLink, mailtoLink, REPO, template } from "./about.ts";
-import { stopHelper, token } from "./bridge.ts";
+import { publicRelay, relay, signOut, stopHelper, token } from "./bridge.ts";
 
 const Out = ({ href, children }: { href: string; children: ReactNode }) => (
   <a href={href} target="_blank" rel="noreferrer">{children}</a>
@@ -75,7 +75,8 @@ export function About({ onClose }: { onClose: () => void }) {
         <p>Built on {BUILT_ON.map(([name, url], i) => (
           <span key={name}>{i > 0 && (i === BUILT_ON.length - 1 ? " and " : ", ")}<Out href={url}>{name}</Out></span>
         ))}.</p>
-        {token && (
+        {relay && !publicRelay && <p><button type="button" onClick={signOut}>Sign out</button></p>}
+        {token && !relay && (
           <p>
             <button type="button" onClick={() => confirm("Stop the helper? Open connections will close.") && stopHelper()}>
               Stop helper

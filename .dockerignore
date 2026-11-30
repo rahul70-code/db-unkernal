@@ -1,0 +1,10 @@
+.git
+.toolchain
+target
+dist
+**/node_modules
+web/dist
+web/src/pkg
+dev/.pg
+dev/.servers
+**/.env*

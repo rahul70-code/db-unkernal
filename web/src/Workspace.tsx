@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Bot, DbIcon, type Mood } from "./Bot.tsx";
-import { token, tunnelUrl } from "./bridge.ts";
+import { canConnect, connectionToken, DOWNLOAD, publicRelay, relay, tunnelUrl, unreachableFromPublic } from "./bridge.ts";
 import { Console, type Line } from "./Console.tsx";
 import { call } from "./client.ts";
 import { ConnectForm, type Profile } from "./ConnectForm.tsx";
@@ -15,7 +15,7 @@ import { HELP, metaCommand, textTable, toCsv, toJson, type Cell, type ResultSet,
 import { Grid } from "./Grid.tsx";
 import { History } from "./History.tsx";
 import { Loader } from "./Loader.tsx";
-import { identity, notifyProfiles, upsertProfile } from "./profiles.ts";
+import { identity, keyIdentity, notifyProfiles, upsertProfile } from "./profiles.ts";
 import { getHistory, remember, type SavedTab } from "./saved.ts";
 import { Splitter } from "./Splitter.tsx";
 import { forgetPassword, loadPassword, savePassword } from "./vault.ts";
@@ -135,11 +135,14 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
     setSchema(tables);
   }
 
-  async function connect(profile: Profile, password: string, keep?: boolean) {
+  async function connect(profile: Profile, password: string, keep?: boolean, clientKey = "") {
     setError("");
-    if (!token && profile.engine !== "demo") return setError("Not paired with a helper. Open the db-unkernal app, or the link the bridge printed.");
+    if (publicRelay && profile.engine !== "demo" && unreachableFromPublic(profile.host))
+      return setError(`This website cannot reach ${profile.host}: it is on your computer or a private network.\nDownload the helper to connect to it: ${DOWNLOAD}`);
+    if (!canConnect && profile.engine !== "demo") return setError("Not paired with a helper. Open the db-unkernal app, or the link the bridge printed.");
     setConnecting(true);
     try {
+      const token = profile.engine === "demo" ? "" : await connectionToken();
       const handle = await call<number>({
         method: "connect",
         options: {
@@ -153,6 +156,10 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
           database: profile.database,
           tls: profile.tls,
           caPem: profile.caPem.trim() || undefined,
+          tlsServerName: profile.tls === "disable" ? undefined : profile.tlsServerName || undefined,
+          // Only with Verify: these fields are hidden in the other modes.
+          clientCertPem: profile.tls === "verify" ? profile.clientCertPem?.trim() || undefined : undefined,
+          clientKeyPem: profile.tls === "verify" ? clientKey.trim() || undefined : undefined,
           readOnly: profile.readOnly,
         },
       });
@@ -170,11 +177,12 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
       // `keep` is undefined when connecting from the side panel: leave storage as it is.
       if (keep) {
         upsertProfile(profile);
-        savePassword(identity(profile), password)
+        Promise.all([savePassword(identity(profile), password), clientKey && savePassword(keyIdentity(profile), clientKey)])
           .then(notifyProfiles)
           .catch(() => setError("Connected, but this browser could not save the password."));
       } else if (keep === false) {
         forgetPassword(identity(profile));
+        forgetPassword(keyIdentity(profile));
         notifyProfiles();
       }
       const label = profile.name || `${profile.database}@${profile.host}`;
@@ -196,9 +204,11 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
     setProfile(request.profile);
     setError("");
     setForm(request.nonce);
-    void loadPassword(identity(request.profile)).then((password) => {
-      if (password !== undefined && !closed.current) void connect(request.profile, password);
-    });
+    void Promise.all([loadPassword(identity(request.profile)), loadPassword(keyIdentity(request.profile))]).then(
+      ([password, clientKey]) => {
+        if (password !== undefined && !closed.current) void connect(request.profile, password, undefined, clientKey);
+      },
+    );
   }, [request?.nonce]);
 
   function disconnect() {
@@ -273,7 +283,7 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
   }
 
   if (!session) return <ConnectForm key={form} busy={connecting} error={error} onConnect={connect} initial={profile}
-    hasBridge={token !== ""} onDemo={() => void connect(DEMO, "")} />;
+    hasBridge={canConnect} onDemo={() => void connect(DEMO, "")} />;
 
   const result = results[active];
   const waiting = running && results.every((set) => set.rows.length === 0);
@@ -412,7 +422,7 @@ export function Workspace({ sidebar, onToggleSidebar, onMeta, saved, onSave, req
       <footer>
         <span role="status">{status || "Ready"}</span>
         <span className="spacer" />
-        <span>{session.handle < 0 ? "PostgreSQL (PGlite/wasm) · no server, no bridge" : `${session.engine.label} · rust/wasm driver · local bridge`}</span>
+        <span>{session.handle < 0 ? "PostgreSQL (PGlite/wasm) · no server, no bridge" : `${session.engine.label} · rust/wasm driver · ${publicRelay ? "public relay" : relay ? "private relay" : "local bridge"}`}</span>
       </footer>
     </div>
   );

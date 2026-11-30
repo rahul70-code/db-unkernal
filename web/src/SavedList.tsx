@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { DbIcon } from "./Bot.tsx";
 import type { Profile } from "./ConnectForm.tsx";
 import { engineOf } from "./engines.ts";
-import { getProfiles, identity, label, notifyProfiles, removeProfile, subscribeProfiles } from "./profiles.ts";
+import { getProfiles, identity, keyIdentity, label, notifyProfiles, removeProfile, subscribeProfiles } from "./profiles.ts";
 import { forgetPassword, hasPassword } from "./vault.ts";
 
 /** The saved databases, down the right-hand side. */
@@ -13,7 +13,10 @@ export function SavedList({ shown, onOpen }: { shown: boolean; onOpen: (profile:
     if (!confirm(`Delete the saved connection "${label(profile)}"?`)) return;
     removeProfile(profile);
     // Another saved entry may point at the same login.
-    if (!getProfiles().some((p) => identity(p) === identity(profile))) forgetPassword(identity(profile));
+    if (!getProfiles().some((p) => identity(p) === identity(profile))) {
+      forgetPassword(identity(profile));
+      forgetPassword(keyIdentity(profile));
+    }
   }
 
   return (
@@ -32,7 +35,7 @@ export function SavedList({ shown, onOpen }: { shown: boolean; onOpen: (profile:
               </button>
               <div>
                 {hasPassword(identity(profile)) && (
-                  <button className="ghost" onClick={() => (forgetPassword(identity(profile)), notifyProfiles())}>Forget password</button>
+                  <button className="ghost" onClick={() => (forgetPassword(identity(profile)), forgetPassword(keyIdentity(profile)), notifyProfiles())}>Forget password</button>
                 )}
                 <button className="ghost" aria-label={`Delete ${label(profile)}`} onClick={() => remove(profile)}>Delete</button>
               </div>

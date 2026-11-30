@@ -7,6 +7,8 @@ const KEY = "dbu.profiles";
 // PostgreSQL keeps the original form, so passwords saved before other databases still match.
 export const identity = (p: Profile) =>
   `${p.engine && p.engine !== "postgres" ? `${p.engine}://` : ""}${p.user}@${p.host}:${p.port}/${p.database}`;
+/** Where a remembered client private key is kept in the vault, apart from the password. */
+export const keyIdentity = (p: Profile) => `${identity(p)}#client-key`;
 export const label = (p: Profile) => p.name || identity(p);
 
 function load(): Profile[] {

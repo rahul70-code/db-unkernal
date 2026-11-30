@@ -1,0 +1,86 @@
+# Run by hand from the Actions tab. Needs the repository secret NPM_TOKEN.
+name: publish-npm
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: rustup target add wasm32-unknown-unknown
+      - name: Install the matching wasm-bindgen
+        run: |
+          version=$(awk '/^name = "wasm-bindgen"$/ { getline; gsub(/[^0-9.]/, "", $3); print $3 }' Cargo.lock)
+          cargo install wasm-bindgen-cli --version "$version" --locked
+      - run: ./scripts/setup-toolchain.sh
+      - run: ./scripts/build-wasm.sh
+      - run: npm ci && npm run build
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ui
+          path: web/dist
+
+  helper:
+    needs: ui
+    strategy:
+      matrix:
+        include:
+          - { platform: darwin-arm64, os: macos-latest, target: aarch64-apple-darwin }
+          - { platform: darwin-x64, os: macos-latest, target: x86_64-apple-darwin }
+          - { platform: linux-x64, os: ubuntu-22.04, target: x86_64-unknown-linux-musl }
+          - { platform: linux-arm64, os: ubuntu-22.04-arm, target: aarch64-unknown-linux-musl }
+          - { platform: win32-x64, os: windows-latest, target: x86_64-pc-windows-msvc }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ui
+          path: web/dist
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo build --release --locked -p db-unkernal-bridge --target ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: helper-${{ matrix.platform }}
+          path: |
+            target/${{ matrix.target }}/release/db-unkernal-bridge
+            target/${{ matrix.target }}/release/db-unkernal-bridge.exe
+
+  publish:
+    needs: helper
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm provenance
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: helper-*
+          path: artifacts
+      - run: |
+          for dir in artifacts/helper-*; do
+            mkdir -p "bins" && cp -R "$dir" "bins/${dir#artifacts/helper-}"
+          done
+          node npm/make-packages.mjs bins out
+      # Platform packages first, so the launcher never points at something missing.
+      - run: |
+          version=$(node -p "require('./out/db-unkernal/package.json').version")
+          for dir in out/db-unkernal-* out/db-unkernal; do
+            name=$(basename "$dir")
+            if npm view "$name@$version" version >/dev/null 2>&1; then echo "$name@$version exists"; continue; fi
+            npm publish "./$dir" --provenance --access public
+          done
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

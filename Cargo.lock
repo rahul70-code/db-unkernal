@@ -375,10 +375,12 @@ dependencies = [
  "axum",
  "clap",
  "getrandom 0.3.4",
+ "hmac 0.12.1",
  "mime_guess",
  "open",
  "rust-embed",
  "serde",
+ "sha2 0.10.9",
  "subtle",
  "tokio",
 ]

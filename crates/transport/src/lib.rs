@@ -18,10 +18,22 @@ pub use ws::WsStream;
 
 /// `None` when TLS is switched off.
 pub fn tls_for(o: &Options) -> Result<Option<Tls>, String> {
+    let set = |v: &Option<String>| v.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(str::to_string);
+    let identity = match (set(&o.client_cert_pem), set(&o.client_key_pem)) {
+        (None, None) => None,
+        (Some(cert), Some(key)) => Some((cert, key)),
+        _ => return Err("a client certificate needs both the certificate and its private key".into()),
+    };
+    // A client certificate proves who we are; it must not be offered to an unverified server.
+    if identity.is_some() && o.tls != "verify" {
+        return Err("client certificates need TLS set to Verify".into());
+    }
+    let name = set(&o.tls_server_name).unwrap_or_else(|| o.host.clone());
+    let identity = identity.as_ref().map(|(c, k)| (c.as_str(), k.as_str()));
     match o.tls.as_str() {
         "disable" => Ok(None),
-        "verify" => Tls::new(&o.host, true, o.ca_pem.as_deref()).map(Some),
-        "no-verify" => Tls::new(&o.host, false, None).map(Some),
+        "verify" => Tls::new(&name, true, set(&o.ca_pem).as_deref(), identity).map(Some),
+        "no-verify" => Tls::new(&name, false, None, None).map(Some),
         other => Err(format!("unknown TLS mode: {other}")),
     }
 }

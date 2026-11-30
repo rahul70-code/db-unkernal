@@ -32,6 +32,75 @@ page. To host it: upload `web/dist`, and set the same address as the repository 
 `SITE_URL`. Pushing a `v*` tag then creates a draft release. A hosted site reaches the helper on
 `127.0.0.1:7432`; browsers may ask permission, and Safari may refuse.
 
+## Run a private relay
+
+A relay is the bridge on a server, so your users open one web address and install nothing. It can
+only reach databases that server can reach.
+
+```sh
+db-unkernal-bridge --new-token          # once per user
+export DBU_RELAY_TOKENS="sam:<token>,kim:<token>"
+db-unkernal-bridge --relay --public-url https://db.example.com \
+  --allow-target mydb.postgres.database.azure.com:5432
+```
+
+It listens on `127.0.0.1:8080`; put an HTTPS proxy in front, for example Caddy:
+`db.example.com { reverse_proxy 127.0.0.1:8080 }`. The proxy must pass the `Host` header through
+and allow WebSockets.
+
+| Option | Meaning |
+|---|---|
+| `--allow-target host:port` | A permitted database; repeat it. `*.domain:port` covers subdomains. Also `DBU_ALLOW_TARGETS`, comma separated |
+| `--allow-private` | Allow listed databases on private networks (needed for on-premises) |
+| `--listen`, `--behind-tls-proxy` | Listen beyond this machine; the flag confirms HTTPS is handled in front |
+| `--max-per-user`, `--max-connections`, `--max-per-minute`, `--idle-minutes` | Limits (20, 200, 60, 30) |
+
+### Public mode
+
+`--relay --public` lets **anyone** use the relay with no token or install:
+
+```sh
+db-unkernal-bridge --relay --public --public-url https://db.example.com
+```
+
+Built in: public addresses only (never loopback, private or metadata addresses); database ports
+only (5432, 5433, 6432, 3306, 6379, 6380, 9042, 27017, 6333, plus `--allow-port`); per visitor,
+5 open connections, 20 attempts a minute and 5 different databases an hour; connections end after
+an hour, 10 idle minutes or 200 MB; passes tied to the visitor's address; unencrypted TLS "Off" is
+not offered; and a log of visitor address, destination and byte counts. `--block-host` refuses a
+host name. To switch it off, stop the process.
+
+**Caveats. You are the operator.**
+
+- These limits slow abuse, they do not prevent it. A script can obtain a pass, and someone with many
+  addresses can get around per-visitor limits. There is no human check.
+- People could use it to try passwords against other people's databases. Expect to handle abuse
+  reports, check that your hosting provider allows this, and publish a privacy notice and terms.
+- The TLS requirement is applied by the web page only; a custom client can send unencrypted traffic.
+- It cannot reach databases on a visitor's computer, private network or VPN.
+- Behind your HTTPS proxy, the visitor address is the last `X-Forwarded-For` entry, so the proxy
+  must be the only way in. A CDN in front of the proxy would make all visitors look alike.
+
+### Docker
+
+With Docker (**the image has not been built or tested yet**; add `--public` at the end for public mode):
+
+```sh
+docker build -t db-unkernal-relay .
+docker run -p 127.0.0.1:8080:8080 -e DBU_PUBLIC_URL=https://db.example.com \
+  -e DBU_RELAY_TOKENS -e DBU_ALLOW_TARGETS db-unkernal-relay
+```
+
+**What protects it:** an access token per user; the allowlist; loopback, link-local and cloud
+metadata addresses are always refused, and private ones unless you allow them; the checked address
+is the one connected to; limits; and a log line for every connection with the user, target and
+byte counts (never queries or passwords).
+
+**What it does not do:** no single sign-on, no token expiry (change `DBU_RELAY_TOKENS` and restart
+to revoke), and no limit on failed sign-ins beyond the tokens being too long to guess. With
+database TLS off, the relay and the network beyond it can read passwords and data. Users must
+trust whoever runs it, since it also serves the app. Private mode is not meant to be open to the public; see below for that.
+
 ## Databases
 
 | Database | You type | Cards show | Cancel | Not supported yet |
@@ -43,8 +112,7 @@ page. To host it: upload `web/dist`, and set the same address as the repository 
 | Cassandra | CQL | tables | no | multi-node routing; ScyllaDB is untested |
 | Qdrant | `METHOD /path` then a JSON body | collections | no | other vector databases are untested |
 
-Every driver talks to one server address. Relay mode (reaching a database without a local bridge)
-is not built. See [PLAN.md](PLAN.md). The project does not use any unkernel code.
+Every driver talks to one server address. See [PLAN.md](PLAN.md). The project does not use any unkernel code.
 
 ## Run
 
@@ -91,13 +159,16 @@ node --test e2e.test.js        # WASM driver → bridge → Postgres
 node --test drivers.test.js    # the other drivers, each against a real server
 node --test browser.test.js    # UI with Postgres, in installed Google Chrome
 node --test engines.test.js    # UI with the other databases
+node --test mtls.test.js       # client certificates against a Postgres that requires one
 node --test demo.test.js       # the in-browser demo on a plain static server
+node --test relay.test.js      # private relay (needs a private network address)
+node --test public.test.js     # public relay (same requirement)
 ../scripts/package-mac.sh https://db-unkernal.test:8443 && node --test hosted.test.js   # website + helper
 ```
 
 ## Security
 
-- The bridge listens on loopback only and requires a pairing token. It checks `Host` and
+- Run locally (the default), the bridge listens on loopback only and requires a pairing token. It checks `Host` and
   `Origin`, so other websites and DNS rebinding cannot use it.
 - Anyone holding the printed link can reach any host and port your machine can.
 - The helper app keeps its token in `~/Library/Application Support/db-unkernal/token` so a paired
@@ -116,6 +187,9 @@ node --test demo.test.js       # the in-browser demo on a plain static server
   for real protection.
 - TLS has been tested with PostgreSQL and MySQL. The other drivers share the same TLS code but
   have not been run against a TLS server.
+- Client certificates (mutual TLS) need TLS set to Verify and an unencrypted PEM key. The key is
+  kept in memory, or encrypted like a password if you choose to remember it. Tested with
+  PostgreSQL only; it does not add certificate-only logins such as MongoDB's `MONGODB-X509`.
 - TLS does not use SCRAM channel binding.
 
 ## Known limits
@@ -124,3 +198,8 @@ node --test demo.test.js       # the in-browser demo on a plain static server
 - Rows beyond the limit are still transferred, then discarded, so writes are never cancelled.
 - Incoming data has no backpressure: a very large result is buffered in the browser.
 - Firefox and Safari are untested.
+
+## License
+
+MIT, see [LICENSE](LICENSE). Not affiliated with the unkernel project, and it uses no unkernel code.
+Bundled dependencies keep their own licenses.

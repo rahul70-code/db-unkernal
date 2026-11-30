@@ -18,6 +18,9 @@ struct JsOptions {
     auth_database: String,
     tls: String,
     ca_pem: Option<String>,
+    tls_server_name: Option<String>,
+    client_cert_pem: Option<String>,
+    client_key_pem: Option<String>,
     read_only: bool,
 }
 
@@ -88,6 +91,9 @@ impl Connection {
             auth_database: o.auth_database,
             tls: o.tls,
             ca_pem: o.ca_pem,
+            tls_server_name: o.tls_server_name,
+            client_cert_pem: o.client_cert_pem,
+            client_key_pem: o.client_key_pem,
             read_only: o.read_only,
         };
         Any::connect(&o.engine, options).await.map(Connection).map_err(error)

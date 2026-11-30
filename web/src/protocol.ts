@@ -9,6 +9,9 @@ export interface ConnectOptions {
   database: string;
   tls: "disable" | "verify" | "no-verify";
   caPem?: string;
+  tlsServerName?: string;
+  clientCertPem?: string;
+  clientKeyPem?: string;
   readOnly: boolean;
 }
 

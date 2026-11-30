@@ -8,6 +8,14 @@ TCP connections.
 Browser (UI + Web Worker/WASM) ──WebSocket──> bridge on 127.0.0.1 ──TCP──> database
 ```
 
+![The db-unkernal workbench: table cards, SQL editor and results](docs/screenshots/workbench.png)
+
+| Connect to your database | Console with `\d` and history |
+|---|---|
+| ![The connect screen](docs/screenshots/connect.png) | ![The console showing a table description and a query](docs/screenshots/console.png) |
+
+<sub>Screenshots use the built-in demo data. Regenerate them with `node dev/screenshots.js`.</sub>
+
 ## Try it without a database
 
 **Try in browser** on the connect screen starts real Postgres inside the tab

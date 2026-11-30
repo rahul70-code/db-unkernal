@@ -220,6 +220,19 @@ node --test public.test.js     # public relay (same requirement)
 - Incoming data has no backpressure: a very large result is buffered in the browser.
 - Firefox and Safari are untested.
 
+## Inspiration: unkernel
+
+[unkernel](https://unkernel.dev) by Pooya Parsa runs a real Linux kernel, compiled to
+WebAssembly, inside a browser tab. Seeing that is what led to db-unkernal.
+
+The two are separate projects. db-unkernal compiles only database drivers to WebAssembly, not an
+operating system, and uses none of unkernel's code. Source:
+[pithings/unkernel](https://github.com/pithings/unkernel).
+
+![unkernel booted into Debian in a browser tab](docs/screenshots/unkernel.png)
+
+<sub>Screenshot of unkernel.dev, which belongs to the unkernel project.</sub>
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Not affiliated with the unkernel project, and it uses no unkernel code.

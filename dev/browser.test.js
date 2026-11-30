@@ -251,6 +251,12 @@ test("about popup shows the author and a mail template", async () => {
   await page.getByRole("button", { name: "About" }).click();
   const dialog = page.getByRole("dialog", { name: "About" });
   await dialog.getByRole("link", { name: "github.com/rahul70-code", exact: true }).waitFor();
+  const notices = await page.evaluate(async () => {
+    const reply = await fetch("/third-party-notices.txt");
+    return [reply.status, reply.headers.get("content-type"), (await reply.text()).includes("PostgreSQL Global Development Group")];
+  });
+  assert.deepEqual(notices, [200, "text/plain; charset=utf-8", true]);
+  await dialog.getByRole("link", { name: "third-party notices" }).waitFor();
   const source = dialog.getByRole("link", { name: "github.com/rahul70-code/db-unkernal" });
   assert.equal(await source.getAttribute("href"), "https://github.com/rahul70-code/db-unkernal");
   await dialog.getByLabel("Your name").fill("Sam");

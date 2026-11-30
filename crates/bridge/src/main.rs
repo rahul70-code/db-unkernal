@@ -374,6 +374,12 @@ async fn pump(mut socket: WebSocket, tcp: TcpStream, limits: Option<(Duration, D
     (up, down)
 }
 
+fn content_type(path: &str) -> String {
+    let kind = mime_guess::from_path(path).first_or_octet_stream().to_string();
+    // Without this, browsers may guess an encoding for the license notices.
+    if kind == "text/plain" { format!("{kind}; charset=utf-8") } else { kind }
+}
+
 /// Tells the UI that it was served by a relay.
 fn mark_relay(page: &[u8], public: bool) -> Vec<u8> {
     let kind = if public { "public" } else { "private" };
@@ -443,7 +449,7 @@ async fn asset(State(app): State<Arc<App>>, headers: HeaderMap, uri: Uri) -> Res
     match Assets::get(path) {
         Some(file) => (
             [
-                (header::CONTENT_TYPE, mime_guess::from_path(path).first_or_octet_stream().to_string()),
+                (header::CONTENT_TYPE, content_type(path)),
                 (header::CONTENT_SECURITY_POLICY, CSP.to_string()),
                 (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
                 (header::REFERRER_POLICY, "no-referrer".to_string()),

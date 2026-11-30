@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AUTHOR, gmailLink, mailtoLink, REPO, template } from "./about.ts";
 import { publicRelay, relay, signOut, stopHelper, token } from "./bridge.ts";
 
+declare const __VERSION__: string;
+
 const Out = ({ href, children }: { href: string; children: ReactNode }) => (
   <a href={href} target="_blank" rel="noreferrer">{children}</a>
 );
@@ -68,9 +70,9 @@ export function About({ onClose }: { onClose: () => void }) {
           <dt>author</dt><dd>{AUTHOR.name}</dd>
           {AUTHOR.github && (<><dt>github</dt><dd><Out href={`https://github.com/${AUTHOR.github}`}>github.com/{AUTHOR.github}</Out></dd></>)}
           {AUTHOR.email && (<><dt>email</dt><dd><a href={`mailto:${AUTHOR.email}`}>{AUTHOR.email}</a></dd></>)}
-          <dt>version</dt><dd>0.1.0</dd>
+          <dt>version</dt><dd>{__VERSION__}</dd>
           <dt>databases</dt><dd>PostgreSQL, MySQL, Redis, MongoDB, Cassandra, Qdrant</dd>
-          <dt>license</dt><dd>MIT</dd>
+          <dt>license</dt><dd>MIT · <Out href="/third-party-notices.txt">third-party notices</Out></dd>
         </dl>
         <p>Built on {BUILT_ON.map(([name, url], i) => (
           <span key={name}>{i > 0 && (i === BUILT_ON.length - 1 ? " and " : ", ")}<Out href={url}>{name}</Out></span>

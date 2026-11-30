@@ -370,7 +370,7 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
 name = "db-unkernal-bridge"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "clap",
@@ -387,7 +387,7 @@ dependencies = [
 
 [[package]]
 name = "dbu-cassandra"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dbu-core",
  "dbu-transport",
@@ -396,7 +396,7 @@ dependencies = [
 
 [[package]]
 name = "dbu-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -404,7 +404,7 @@ dependencies = [
 
 [[package]]
 name = "dbu-http"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dbu-core",
  "dbu-transport",
@@ -414,7 +414,7 @@ dependencies = [
 
 [[package]]
 name = "dbu-mongodb"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "bson",
@@ -430,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "dbu-mysql"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dbu-core",
  "dbu-transport",
@@ -441,7 +441,7 @@ dependencies = [
 
 [[package]]
 name = "dbu-postgres"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dbu-core",
  "dbu-transport",
@@ -455,7 +455,7 @@ dependencies = [
 
 [[package]]
 name = "dbu-redis"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dbu-core",
  "dbu-transport",
@@ -464,7 +464,7 @@ dependencies = [
 
 [[package]]
 name = "dbu-transport"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dbu-core",
  "futures-channel",
@@ -484,7 +484,7 @@ dependencies = [
 
 [[package]]
 name = "dbu-wasm"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "console_error_panic_hook",
  "dbu-cassandra",

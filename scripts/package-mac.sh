@@ -18,6 +18,8 @@ cargo build --release -p db-unkernal-bridge
 APP=dist/db-unkernal.app
 rm -rf dist && mkdir -p "$APP/Contents/MacOS"
 cp target/release/db-unkernal-bridge "$APP/Contents/MacOS/bridge"
+mkdir -p "$APP/Contents/Resources"
+cp LICENSE web/public/third-party-notices.txt "$APP/Contents/Resources/"
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 cat >"$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

@@ -19,6 +19,7 @@ RUN ./scripts/build-wasm.sh \
 
 FROM debian:bookworm-slim
 COPY --from=build /src/target/release/db-unkernal-bridge /usr/local/bin/
+COPY --from=build /src/LICENSE /src/web/public/third-party-notices.txt /usr/share/doc/db-unkernal/
 USER nobody
 EXPOSE 8080
 # TLS must be terminated in front of this container.

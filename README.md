@@ -215,4 +215,6 @@ node --test public.test.js     # public relay (same requirement)
 ## License
 
 MIT, see [LICENSE](LICENSE). Not affiliated with the unkernel project, and it uses no unkernel code.
-Bundled dependencies keep their own licenses.
+Bundled dependencies keep their own licenses, listed in
+[third-party-notices.txt](web/public/third-party-notices.txt), which ships with every download.
+Regenerate it with `node scripts/notices.mjs` after changing dependencies.

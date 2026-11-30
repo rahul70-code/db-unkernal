@@ -23,6 +23,7 @@ function write(folder, manifest) {
   writeFileSync(join(folder, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
   const license = join(here, "../LICENSE");
   if (existsSync(license)) copyFileSync(license, join(folder, "LICENSE"));
+  copyFileSync(join(here, "../web/public/third-party-notices.txt"), join(folder, "THIRD_PARTY_NOTICES.txt"));
 }
 
 for (const platform of platforms) {
@@ -34,7 +35,7 @@ for (const platform of platforms) {
     throw new Error(`missing ${source}`);
   }
   const folder = join(out, `db-unkernal-${platform}`);
-  write(folder, { name: `db-unkernal-${platform}`, ...common, os: [os], cpu: [cpu], files: ["bin"] });
+  write(folder, { name: `db-unkernal-${platform}`, ...common, os: [os], cpu: [cpu], files: ["bin", "THIRD_PARTY_NOTICES.txt"] });
   mkdirSync(join(folder, "bin"), { recursive: true });
   copyFileSync(source, join(folder, "bin", exe));
   chmodSync(join(folder, "bin", exe), 0o755); // CI artifacts lose the executable bit
@@ -46,7 +47,7 @@ write(main, {
   description: "Query your databases from the browser",
   ...common,
   bin: { "db-unkernal": "cli.js" },
-  files: ["cli.js"],
+  files: ["cli.js", "THIRD_PARTY_NOTICES.txt"],
   engines: { node: ">=18" },
   optionalDependencies: Object.fromEntries(platforms.map((p) => [`db-unkernal-${p}`, version])),
 });

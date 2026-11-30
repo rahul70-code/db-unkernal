@@ -16,7 +16,20 @@ Browser (UI + Web Worker/WASM) ──WebSocket──> bridge on 127.0.0.1 ──
 Cloudflare Pages). Changes are lost when the page closes. The demo adds about 16 MB, downloaded
 only when first used, and it cannot cancel a running query.
 
-## Install (macOS, Apple Silicon)
+## Quick start
+
+With [Node.js](https://nodejs.org) 18 or newer, on macOS or Linux:
+
+```sh
+npx db-unkernal@latest
+```
+
+It opens the app in your browser. Keep the terminal open while you use it; Ctrl+C stops it. Your
+database traffic goes from the helper on your computer to the database. The link it prints is
+private. Add `--port 7500` if port 7432 is busy. Windows is not available from npm yet. Run so far
+on an Apple Silicon Mac only.
+
+## Mac app (Apple Silicon, no terminal)
 
 Download `db-unkernal-macos-arm64.zip` from
 [Releases](https://github.com/rahul70-code/db-unkernal/releases), unzip it and open the app. No

@@ -346,3 +346,6 @@ aside { container-type: size; }
 .caveats a { color: var(--accent); }
 .certs summary { cursor: pointer; font: 11px var(--mono); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); }
 .card .certs label { margin-top: 10px; }
+.notice .command { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px;
+  border: 1px solid var(--accent); border-radius: 8px; background: var(--bg); color: var(--text); font: 13px var(--mono); }
+.notice a { color: var(--accent); }

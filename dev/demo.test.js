@@ -46,7 +46,7 @@ async function query(sql) {
 }
 
 test("try in browser: sample data, queries and errors with nothing installed", async () => {
-  await panel().getByRole("link", { name: /Download helper/ }).waitFor();
+  await panel().getByText("npx db-unkernal@latest").waitFor();
   assert.equal(await panel().getByRole("button", { name: "Connect", exact: true }).isDisabled(), true);
   await page.waitForTimeout(800);
   const top = (await panel().locator(".card").boundingBox()).y;

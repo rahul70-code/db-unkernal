@@ -9,7 +9,8 @@ if (!binaries || !out) throw new Error("usage: make-packages.mjs <binaries-dir> 
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const version = readFileSync(join(here, "../Cargo.toml"), "utf8").match(/^version = "(.+)"/m)[1];
-const platforms = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64", "win32-x64"];
+// "win32-x64" is left out until npm lifts its spam block on db-unkernal-win32-x64.
+const platforms = ["darwin-arm64", "darwin-x64", "linux-x64", "linux-arm64"];
 const common = {
   version,
   license: "MIT",
@@ -50,5 +51,5 @@ write(main, {
   optionalDependencies: Object.fromEntries(platforms.map((p) => [`db-unkernal-${p}`, version])),
 });
 copyFileSync(join(here, "cli.js"), join(main, "cli.js"));
-writeFileSync(join(main, "README.md"), "# db-unkernal\n\nQuery your databases from the browser.\n\n```sh\nnpx db-unkernal@latest\n```\n\nKeep the terminal open while you use it. Ctrl+C stops it.\n");
+writeFileSync(join(main, "README.md"), "# db-unkernal\n\nQuery your databases from the browser.\n\n```sh\nnpx db-unkernal@latest\n```\n\nFor macOS and Linux. Keep the terminal open while you use it. Ctrl+C stops it.\n\nSource, security notes and limits: https://github.com/rahul70-code/db-unkernal\n");
 console.log(`packages for ${version} written to ${out}`);

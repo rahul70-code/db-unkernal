@@ -4,6 +4,7 @@ import { DOWNLOAD, helperRunning, hosted, publicRelay, relay, token } from "./br
 /** On the connect screen: how to get the helper, or whether it is running. */
 export function Helper() {
   const [running, setRunning] = useState<boolean>();
+  const [copied, setCopied] = useState(false);
   const check = () => void helperRunning().then(setRunning);
   // Only ask once paired: browsers prompt before a website may reach this computer.
   useEffect(() => {
@@ -36,11 +37,19 @@ export function Helper() {
         {running === false && <button type="button" className="ghost" onClick={check}>check again</button>}
       </p>
     );
+  const command = "npx db-unkernal@latest";
   return (
     <div className="notice" role="note">
-      <p>To query your own database, you need the small db-unkernal helper on your computer.</p>
-      <a className="download" href={DOWNLOAD} target="_blank" rel="noreferrer">⬇ Download helper <small>macOS · Apple Silicon</small></a>
-      <p>Already installed? Open the app: it brings you back here, ready to connect.</p>
+      <p>To query your own databases, run this in a terminal (macOS or Linux, needs Node.js):</p>
+      <p className="command">
+        <code>{command}</code>
+        <button type="button" className="ghost"
+          onClick={() => void navigator.clipboard.writeText(command).then(() => setCopied(true))}>
+          {copied ? "Copied ✓" : "Copy"}
+        </button>
+      </p>
+      <p>It opens its own page in your browser. Keep the terminal open; Ctrl+C stops it.</p>
+      <p>No terminal? <a href={DOWNLOAD} target="_blank" rel="noreferrer">Download helper</a> (Apple Silicon Mac).</p>
     </div>
   );
 }
